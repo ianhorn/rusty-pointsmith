@@ -1,0 +1,16 @@
+# Build output
+/target
+/target-*
+
+# Imagery cache (default cache folder) and local data
+.cache/
+cache/
+
+# Personal class names and colors (see classes.csv.example)
+classes.csv
+
+# Point clouds and rasters never go in the repo
+*.las
+*.laz
+*.tif
+*.tiff

@@ -1,0 +1,87 @@
+# Rusty Pointsmith
+
+A fast desktop editor for **cleaning up lidar point classifications** in large LAS/LAZ tiles.
+It's built for the work that comes after automatic classification: fix the buildings, vegetation,
+wires, vehicles and other classes that a classifier got wrong, then save the edits back into the file.
+
+Written in Rust with [egui](https://github.com/emilk/egui) and [wgpu](https://wgpu.rs). It runs
+natively on Windows, macOS and Linux and handles tiles of tens of millions of points.
+
+## Features
+
+- **Three linked views.** A 3D orbit view, a top-down Plan view, and a Profile (cross-section)
+  view. Run them one at a time or as a split layout. Mouse and touchpad gestures both work.
+- **Classify tools:**
+  - **Line (Profile):** draw a line in a cross-section and reclassify everything above or below it.
+  - **Outline, Rectangle and Circle:** select a region in any view, then apply.
+  - **Brush and Stamp:** paint over points and reclassify them as you go.
+  - **From / To:** each edit can be limited to certain source classes, for example non-ground only.
+  - **Height limit:** an edit can also be restricted to an elevation range.
+- **Respects what you see.** Hidden classes and excluded flags (overlap, withheld, synthetic,
+  key-point) are never changed, and neither is anything outside the area box.
+- **Area box.** Crop to a polygon, rectangle or circle with a height range. You can show what is
+  inside it, outside it, or both, drag its corners in Plan or 3D, and grow or shrink it.
+- **Sections.** Draw a cut in 3D or Plan, set its width, rotate it 90°, slide it, or drag it into place.
+- **Reference lines.** Measure in the profile, with snapping to points.
+- **Identify.** Click a point to see all of its attributes.
+- **Imagery underlay.** Supported sources are ArcGIS REST, WMS, XYZ/WMTS tiles, and GeoTIFF:
+  - **GeoTIFF:** either a local file or a Cloud-Optimized GeoTIFF **streamed from a URL** with
+    HTTP range requests, so only the parts you view are downloaded.
+  - **Reprojection:** imagery is reprojected to the point cloud's coordinate system. Supported
+    systems are Lambert Conformal Conic, Transverse Mercator/UTM, Web Mercator and geographic.
+  - **Display:** drawn under or over the points in Plan, or in 3D as a flat plane or draped on
+    the ground.
+  - **Cache:** a per-project folder keeps downloaded imagery.
+- **Saving.**
+  - **LAS:** edits are saved in place by patching only the changed class bytes.
+  - **LAZ:** the file is rewritten.
+  - **Save a copy:** writes the edits into a new file. Edits can be undone with Ctrl+Z.
+
+## Build and run
+
+You need a recent stable [Rust toolchain](https://rustup.rs) (edition 2024).
+
+```sh
+cargo run --release -- path/to/tile.las
+```
+
+You can also start it without a file and use **File > Open**. Press **F1** in the app to see
+all keyboard shortcuts.
+
+On Linux, the GUI needs the usual development packages first, for example on Debian/Ubuntu:
+
+```sh
+sudo apt-get install libxkbcommon-dev libgtk-3-dev libwayland-dev
+```
+
+## Class names and colors
+
+Rusty Pointsmith starts with the LP360 class table (ASPRS 0–18 plus the extended classes
+19–35) and adds class 68, Light pole. To rename or recolor classes, or to add your own, create
+a `classes.csv` file in the folder you launch from or next to the executable. See
+[`classes.csv.example`](classes.csv.example) for the format.
+
+Class numbers above 31 can only be stored in LAS 1.4 files with point format 6 or higher.
+
+## Project layout
+
+| Crate | Folder | What it does |
+| --- | --- | --- |
+| `pointsmith` | `app/` | The desktop app (egui + wgpu) |
+| `pointsmith-core` | `core/` | LAS/LAZ reading and saving, class edits, sections, CRS detection |
+| `pointsmith-imagery` | `imagery/` | Imagery sources, tile and COG streaming, projections, caching |
+
+Run the tests with `cargo test --workspace`.
+
+## License
+
+Licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <https://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
+
+at your option.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
+this work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without
+any additional terms or conditions.

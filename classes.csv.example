@@ -1,0 +1,9 @@
+# Optional class overrides: id,name,r,g,b  (name and color are optional; # starts a comment)
+# Copy to classes.csv in the folder you launch from, or next to pointsmith.exe.
+# Classes above 31 need LAS 1.4 files with point format 6 or higher.
+28,Roof objects,60,60,230
+64,Train,200,120,255
+65,Semi (tractor),255,235,120
+66,Semi-trailer,120,255,230
+67,Semi with trailer,255,150,230
+100,Solar panel,255,200,0

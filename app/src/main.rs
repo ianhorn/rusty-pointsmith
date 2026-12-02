@@ -1,0 +1,1285 @@
+mod camera;
+mod chrome;
+mod panes;
+mod image_renderer;
+mod imagery_ui;
+mod renderer;
+mod selection;
+mod shapes;
+mod settings;
+
+use camera::{InputMode, OrbitCamera, OrthoCamera};
+use eframe::egui::{self, Color32, Stroke};
+use eframe::egui_wgpu::RenderState;
+use pointsmith_core::{EditRecord, PointCloud, ProfileData, Section, Side, ClassTable};
+use image_renderer::ImageRenderer;
+use imagery_ui::ImageryState;
+use pointsmith_imagery::Extent;
+use renderer::{PointRenderer, Vertex};
+use settings::Settings;
+
+const BACKGROUND: Color32 = Color32::from_rgb(18, 20, 26);
+
+fn main() -> eframe::Result {
+    let path = std::env::args().nth(1);
+    eframe::run_native(
+        "Rusty Pointsmith",
+        eframe::NativeOptions {
+            renderer: eframe::Renderer::Wgpu,
+            viewport: dev_viewport(),
+            depth_buffer: 32,
+            ..Default::default()
+        },
+        Box::new(move |cc| Ok(Box::new(App::new(cc, path)))),
+    )
+}
+
+/// One view filling the window, or the map view beside the profile.
+#[derive(PartialEq, Clone, Copy)]
+enum Layout {
+    Single,
+    Split,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum View {
+    Scene,
+    Plan,
+    Profile,
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum WidthMode {
+    /// Swath width comes from the half-width box.
+    Fixed,
+    /// After drawing the line, a second click sets the width.
+    Click,
+}
+
+/// What a left-drag or click does.
+#[derive(PartialEq, Clone, Copy)]
+enum Tool {
+    /// Move the view.
+    Navigate,
+    /// Click a point to see its attributes.
+    Identify,
+    /// Draw an area on the map; only the points inside the box it makes are shown.
+    Area,
+    /// Draw a section line (3D and Plan).
+    Section,
+    /// Draw the classify line in the profile.
+    Classify,
+    /// Draw reference lines in the profile; never classifies.
+    Measure,
+}
+
+/// Things the UI asks for during a frame, done after the panels are built.
+#[derive(Default)]
+struct Requests {
+    action: Option<Action>,
+    open: bool,
+    save: bool,
+    save_as: bool,
+}
+
+enum Action {
+    MakeProfile,
+    /// Cut the profile if needed and switch to it.
+    ShowProfile,
+    /// Rotate the section about its midpoint to this azimuth (degrees clockwise from north).
+    SetAzimuth(f32),
+    /// Slide the section sideways by this many units.
+    MoveSection(f32),
+    /// Re-cut the open profile (after its width changed).
+    RefreshProfile,
+    /// Remove the profile and the cut line.
+    CloseProfile,
+    /// Reclassify the points selected with the Classify tool in 3D or Plan.
+    ApplySelection,
+    /// The cut was moved by hand; re-cut the profile (keeping its lines if the shape is unchanged).
+    SectionEdited { keep_poly: bool },
+    Apply,
+    Undo,
+}
+
+/// The crop box: a polygon on the ground (relative coordinates) and an elevation range.
+struct Crop {
+    poly: Vec<[f32; 2]>,
+    zmin: f32,
+    zmax: f32,
+    /// Show only the points inside (off: keep the box but show everything).
+    on: bool,
+    /// Show only the points outside the area (with `on`).
+    invert: bool,
+}
+
+/// What a drag on the section grabs.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum GrabKind {
+    /// The whole cut: slide it.
+    Move,
+    /// One end: move only that end.
+    Start,
+    End,
+}
+
+/// A cut being moved by hand: what is held, and the last cursor position on the ground.
+struct Grab {
+    kind: GrabKind,
+    last: [f32; 2],
+}
+
+/// The point shown in the Identify window.
+struct Identified {
+    index: usize,
+    info: Result<pointsmith_core::PointInfo, String>,
+}
+
+struct ProfileState {
+    /// The section this profile was cut from: line ends and half-width.
+    key: ([f32; 2], [f32; 2], f32),
+    data: ProfileData,
+    cam: OrthoCamera,
+    /// Classification line as `[distance, elevation]`, kept sorted by distance.
+    poly: Vec<[f32; 2]>,
+    /// Reference (measuring) lines, in click order. They never classify anything.
+    refs: Vec<Vec<[f32; 2]>>,
+    /// The last reference line is still accepting vertices.
+    ref_open: bool,
+}
+
+struct App {
+    camera: OrbitCamera,
+    plan_cam: OrthoCamera,
+    view: View,
+    last_view: View,
+    /// The active tool in the rail.
+    tool: Tool,
+    show_help: bool,
+    /// Points with any of these flag bits are hidden in the plan and 3D views.
+    exclude_flags: u8,
+    /// Corners of the outline being drawn with the Classify tool (relative coordinates).
+    cls_draft: Vec<[f32; 3]>,
+    /// A rectangle being dragged out in the plan view with the Classify tool.
+    cls_drag: Option<([f32; 2], [f32; 2])>,
+    /// The finished outline (kept for reference) and the points it selected.
+    cls_poly: Vec<[f32; 3]>,
+    selection: Vec<u32>,
+    /// Bumped whenever the selection changes, to know when the cached count is stale.
+    sel_gen: u32,
+    /// The view the current selection outline was drawn in.
+    sel_view: View,
+    /// Limit the selection to a height range (absolute elevations).
+    sel_limit_z: bool,
+    sel_zlo: f64,
+    sel_zhi: f64,
+    /// Cached count of selected points that pass From and the height limit.
+    sel_count: usize,
+    sel_key: Option<(u32, Vec<u8>, bool, u64, u64)>,
+    /// The finished crop box, if any.
+    crop: Option<Crop>,
+    /// Corners clicked so far for an area still being drawn.
+    crop_draft: Vec<[f32; 2]>,
+    /// A rectangle being dragged out in the plan view (opposite corners).
+    crop_drag: Option<([f32; 2], [f32; 2])>,
+    /// The cut is being dragged by hand.
+    grab: Option<Grab>,
+    /// The view and tool in use just before the profile was opened.
+    tool_before_profile: Option<(View, Tool)>,
+    /// How many points carry each flag bit (synthetic, key-point, withheld, overlap).
+    flag_counts: [usize; 4],
+    layout: Layout,
+    /// Which of 3D / Plan fills the left pane in the split layout.
+    map_view: View,
+    split_ratio: f32,
+    points_open: bool,
+    layers_open: bool,
+    /// How the Classify tool picks points in the 3D and Plan views.
+    shape: shapes::Shape,
+    /// Radius of the brush, stamp and circle cursor, in screen pixels.
+    brush_px: f32,
+    /// Brush and stamp apply as soon as the mouse is released.
+    auto_apply: bool,
+    shape_drag: Option<(egui::Pos2, egui::Pos2)>,
+    brush_path: Vec<egui::Pos2>,
+    /// How the Area box tool draws: polygon, rectangle or circle.
+    area_shape: shapes::AreaShape,
+    area_drag_scr: Option<(egui::Pos2, egui::Pos2)>,
+    /// The corner of the area box being dragged (Plan).
+    crop_grab: Option<usize>,
+    /// The height of the handle being dragged in 3D.
+    crop_grab_z: f32,
+    /// How far Grow and Shrink move the edges, in map units.
+    area_margin: f32,
+    profile_crop_sig: u64,
+    /// Bottom-right corner of the layers icon, where the Layers window opens.
+    layers_anchor: egui::Pos2,
+    identified: Option<Identified>,
+    width_mode: WidthMode,
+    /// Snap reference-line vertices to the nearest point (Alt inverts).
+    ref_snap: bool,
+    imagery: ImageryState,
+    dev_frames: u32,
+    /// A section line is drawn and the next click sets its width.
+    awaiting_width: bool,
+    /// In-progress 3D section drag: screen start and the 3D point picked there.
+    drag3d: Option<(egui::Pos2, Option<[f32; 3]>)>,
+    /// Elevations of the section line endpoints, for drawing it in 3D.
+    line_z: [f32; 2],
+    cloud: Option<PointCloud>,
+    section_line: Option<([f32; 2], [f32; 2])>,
+    half_width: f32,
+    profile: Option<ProfileState>,
+    side: Side,
+    /// Classes the classify action takes points from; empty means any class.
+    from: Vec<u8>,
+    to: u8,
+    undo: Vec<EditRecord>,
+    classes: ClassTable,
+    input: InputMode,
+    point_size: f32,
+    status: String,
+    class_counts: Vec<(u8, usize)>,
+}
+
+fn with_renderer<R>(state: &RenderState, f: impl FnOnce(&mut PointRenderer) -> R) -> R {
+    let mut r = state.renderer.write();
+    f(r.callback_resources.get_mut().unwrap())
+}
+
+fn profile_vertices(cloud: &PointCloud, data: &ProfileData, table: &ClassTable, outside: impl Fn(usize) -> bool) -> Vec<Vertex> {
+    (0..data.len())
+        .map(|k| {
+            let i = data.indices[k] as usize;
+            let class = cloud.classes[i];
+            let v = Vertex::new([data.s[k], data.offset[k], data.z[k]], table.color(class), class, cloud.flags[i]);
+            if outside(i) { v.flagged(OUTSIDE_BOX) } else { v }
+        })
+        .collect()
+}
+
+/// Vertex flag marking points outside the area box (the profile hides them with the exclude mask).
+const OUTSIDE_BOX: u32 = 0x100;
+
+impl App {
+    fn new(cc: &eframe::CreationContext<'_>, path: Option<String>) -> Self {
+        cc.egui_ctx.set_theme(egui::Theme::Dark);
+        let wgpu_state = cc.wgpu_render_state.as_ref().expect("wgpu backend required");
+        wgpu_state
+            .renderer
+            .write()
+            .callback_resources
+            .insert(PointRenderer::new(wgpu_state));
+        wgpu_state
+            .renderer
+            .write()
+            .callback_resources
+            .insert(ImageRenderer::new(wgpu_state));
+
+        let mut app = Self {
+            camera: OrbitCamera::default(),
+            plan_cam: OrthoCamera::new(true),
+            view: View::Scene,
+            last_view: View::Scene,
+            tool: Tool::Navigate,
+            show_help: false,
+            exclude_flags: 0,
+            cls_draft: Vec::new(),
+            cls_drag: None,
+            cls_poly: Vec::new(),
+            selection: Vec::new(),
+            sel_gen: 0,
+            sel_view: View::Plan,
+            sel_limit_z: false,
+            sel_zlo: 0.0,
+            sel_zhi: 0.0,
+            sel_count: 0,
+            sel_key: None,
+            crop: None,
+            crop_draft: Vec::new(),
+            crop_drag: None,
+            grab: None,
+            tool_before_profile: None,
+            flag_counts: [0; 4],
+            layout: Layout::Single,
+            map_view: View::Scene,
+            split_ratio: 0.5,
+            points_open: false,
+            layers_open: false,
+            shape: shapes::Shape::Outline,
+            brush_px: 24.0,
+            auto_apply: true,
+            shape_drag: None,
+            brush_path: Vec::new(),
+            area_shape: shapes::AreaShape::Polygon,
+            area_drag_scr: None,
+            crop_grab: None,
+            crop_grab_z: 0.0,
+            area_margin: 10.0,
+            profile_crop_sig: 0,
+            layers_anchor: egui::Pos2::ZERO,
+            identified: None,
+            width_mode: WidthMode::Click,
+            ref_snap: true,
+            imagery: ImageryState::default(),
+            dev_frames: 0,
+            awaiting_width: false,
+            drag3d: None,
+            line_z: [0.0; 2],
+            cloud: None,
+            section_line: None,
+            half_width: 5.0,
+            profile: None,
+            side: Side::Above,
+            from: Vec::new(),
+            to: 6,
+            undo: Vec::new(),
+            classes: load_class_table(),
+            input: InputMode::Touchpad,
+            point_size: 3.0,
+            status: "Pass a .las path as the first argument, or use File > Open".into(),
+            class_counts: Vec::new(),
+        };
+        Settings::load(cc.storage).apply(&mut app);
+        if let Some(p) = path {
+            app.open(wgpu_state, &p);
+        }
+        // Developer hooks for testing without clicking through the UI.
+        if let Ok(url) = std::env::var("LIDAR_IMAGERY_URL") {
+            app.imagery.url = url;
+            app.imagery.open = true;
+            if let Ok(dir) = std::env::var("LIDAR_IMAGERY_CACHE") {
+                app.imagery.cache_dir = dir.into();
+            }
+            app.imagery.request_fetch();
+        }
+        if std::env::var("LIDAR_IMAGERY_KIND").as_deref() == Ok("geotiff") {
+            app.imagery.kind = imagery_ui::SourceKind::GeoTiff;
+        }
+        if std::env::var("LIDAR_IMAGERY_KIND").as_deref() == Ok("xyz") {
+            app.imagery.kind = imagery_ui::SourceKind::Xyz;
+        }
+        if std::env::var("LIDAR_LAYOUT").as_deref() == Ok("split") {
+            app.layout = Layout::Split;
+        }
+        if let Ok(s) = std::env::var("LIDAR_DEMO_SHAPE") {
+            app.shape = match s.as_str() {
+                "rect" => shapes::Shape::Rectangle,
+                "brush" => shapes::Shape::Brush,
+                "stamp" => shapes::Shape::Stamp,
+                _ => shapes::Shape::Circle,
+            };
+            app.tool = Tool::Classify;
+            app.auto_apply = false;
+        }
+        if std::env::var("LIDAR_SHOW_LAYERS").is_ok() {
+            app.layers_open = true;
+            app.imagery.show_points = std::env::var("LIDAR_SHOW_LAYERS").as_deref() != Ok("nopoints");
+        }
+        if std::env::var("LIDAR_SHOW_HELP").is_ok() {
+            app.show_help = true;
+        }
+        if let Ok(v) = std::env::var("LIDAR_EXCLUDE") {
+            app.exclude_flags = v.parse().unwrap_or(0);
+            app.points_open = true;
+        }
+        if std::env::var("LIDAR_NO_POINTS").is_ok() {
+            app.imagery.show_points = false;
+        }
+        if std::env::var("LIDAR_HIDE_GROUND").is_ok() {
+            app.imagery.hidden[2] = true;
+        }
+        if std::env::var("LIDAR_FLAT").is_ok() {
+            app.imagery.draped = false;
+        }
+        if std::env::var("LIDAR_START_VIEW").as_deref() == Ok("plan") {
+            app.view = View::Plan;
+        }
+        app
+    }
+
+    fn open(&mut self, state: &RenderState, path: &str) {
+        let start = std::time::Instant::now();
+        match PointCloud::load_las(path) {
+            Ok(cloud) => {
+                let vertices: Vec<Vertex> = cloud
+                    .positions
+                    .iter()
+                    .zip(&cloud.classes)
+                    .zip(&cloud.flags)
+                    .map(|((p, &c), &f)| Vertex::new(*p, self.classes.color(c), c, f))
+                    .collect();
+                with_renderer(state, |r| r.set_points(&state.device, &vertices));
+                self.camera.request_frame(cloud.min, cloud.max);
+                self.plan_cam.depth_z = Some((cloud.min[2], cloud.max[2]));
+                self.plan_cam
+                    .request_fit([cloud.min[0], cloud.min[1]], [cloud.max[0], cloud.max[1]]);
+                let mut h = [0usize; 256];
+                for &k in &cloud.classes {
+                    h[k as usize] += 1;
+                }
+                self.class_counts =
+                    (0u8..=255).map(|k| (k, h[k as usize])).filter(|(_, n)| *n > 0).collect();
+                // Start with everything except ground, the usual thing to reclassify.
+                self.from = self.class_counts.iter().map(|&(c, _)| c).filter(|&c| c != 2).collect();
+                self.status = format!(
+                    "{path}: {} points loaded in {:.1}s",
+                    cloud.len(),
+                    start.elapsed().as_secs_f32()
+                );
+                self.flag_counts = [0; 4];
+                for &f in &cloud.flags {
+                    for (bit, n) in self.flag_counts.iter_mut().enumerate() {
+                        *n += ((f >> bit) & 1) as usize;
+                    }
+                }
+                self.imagery.on_cloud_loaded(&cloud);
+                self.cloud = Some(cloud);
+                self.section_line = None;
+                self.awaiting_width = false;
+                self.profile = None;
+                self.undo.clear();
+                self.imagery.clear_image(state);
+                self.clear_selection();
+                self.crop = None;
+                self.crop_draft.clear();
+                self.identified = None;
+                self.view = View::Scene;
+            }
+            Err(e) => self.status = format!("Failed to open {path}: {e}"),
+        }
+    }
+
+    /// The point the user sees under `cursor`: of all points within a few
+    /// pixels, the one nearest the camera. `None` if there is none.
+    fn pick(&self, cursor: egui::Pos2, rect: egui::Rect) -> Option<[f32; 3]> {
+        self.pick_index(cursor, rect).map(|i| self.cloud.as_ref().unwrap().positions[i])
+    }
+
+    /// Like `pick`, but returns the point's index.
+    fn pick_index(&self, cursor: egui::Pos2, rect: egui::Rect) -> Option<usize> {
+        let cloud = self.cloud.as_ref()?;
+        let m = self.camera.view_proj(rect.width() / rect.height().max(1.0));
+        let rad = (self.point_size * 0.5 + 4.0).max(5.0);
+        let (hw, hh) = (rect.width() * 0.5, rect.height() * 0.5);
+        let (cx, cy) = (cursor.x - rect.center().x, cursor.y - rect.center().y);
+        let mut best: Option<(f32, usize)> = None;
+        for (i, p) in cloud.positions.iter().enumerate() {
+            if self.imagery.hidden[cloud.classes[i] as usize]
+                || cloud.flags[i] & self.exclude_flags != 0
+                || self.outside_crop(*p)
+            {
+                continue;
+            }
+            let w = m[0][3] * p[0] + m[1][3] * p[1] + m[2][3] * p[2] + m[3][3];
+            if w <= 1e-6 || best.is_some_and(|(bw, _)| w >= bw) {
+                continue;
+            }
+            let x = (m[0][0] * p[0] + m[1][0] * p[1] + m[2][0] * p[2] + m[3][0]) / w * hw;
+            let y = -(m[0][1] * p[0] + m[1][1] * p[1] + m[2][1] * p[2] + m[3][1]) / w * hh;
+            let (dx, dy) = (x - cx, y - cy);
+            if dx * dx + dy * dy <= rad * rad {
+                best = Some((w, i));
+            }
+        }
+        best.map(|(_, i)| i)
+    }
+
+
+    /// The topmost visible point under `cursor` in the plan view.
+    fn pick_plan(&self, cursor: egui::Pos2, rect: egui::Rect) -> Option<usize> {
+        let cloud = self.cloud.as_ref()?;
+        let w = self.plan_cam.screen_to_world(cursor, rect);
+        let rad_px = (self.point_size * 0.5 + 4.0).max(5.0);
+        let r = rad_px * 2.0 * self.plan_cam.half_h / rect.height().max(1.0);
+        let mut best: Option<(f32, usize)> = None;
+        for (i, p) in cloud.positions.iter().enumerate() {
+            if (p[0] - w[0]).abs() > r || (p[1] - w[1]).abs() > r {
+                continue;
+            }
+            if self.imagery.hidden[cloud.classes[i] as usize]
+                || cloud.flags[i] & self.exclude_flags != 0
+                || self.outside_crop(*p)
+            {
+                continue;
+            }
+            if best.is_none_or(|(z, _)| p[2] > z) {
+                best = Some((p[2], i));
+            }
+        }
+        best.map(|(_, i)| i)
+    }
+
+    /// Read the clicked point's full record (from the file) and show it.
+    fn identify_at(&mut self, index: usize) {
+        let Some(cloud) = &self.cloud else { return };
+        let info = cloud.point_info(index).map_err(|e| e.to_string());
+        self.identified = Some(Identified { index, info });
+    }
+    fn make_profile(&mut self, state: &RenderState) {
+        let (Some(cloud), Some((a, b))) = (&self.cloud, self.section_line) else {
+            self.status = "Draw a section line in the Plan view first".into();
+            return;
+        };
+        let section = Section { a, b, half_width: self.half_width };
+        let data = section.extract(cloud);
+        if data.is_empty() {
+            self.status = "No points inside that section".into();
+            return;
+        }
+        let v = profile_vertices(cloud, &data, &self.classes, |i| self.outside_crop(cloud.positions[i]));
+        with_renderer(state, |r| r.set_profile(&state.device, &v));
+        let zmin = data.z.iter().cloned().fold(f32::MAX, f32::min);
+        let zmax = data.z.iter().cloned().fold(f32::MIN, f32::max);
+        let mut cam = OrthoCamera::new(false);
+        cam.request_fit([0.0, zmin], [section.length(), zmax]);
+        self.status = format!(
+            "Profile: {} points, {:.1} long, {:.1} wide",
+            data.len(),
+            section.length(),
+            2.0 * self.half_width
+        );
+        self.profile = Some(ProfileState {
+            data,
+            cam,
+            poly: Vec::new(),
+            refs: Vec::new(),
+            ref_open: false,
+            key: (a, b, self.half_width),
+        });
+        // In the split layout the profile appears beside the map; otherwise it takes over.
+        if self.layout == Layout::Single {
+            self.view = View::Profile;
+        }
+    }
+
+    /// The open profile was cut from the section as it is now, so showing it again
+    /// needs no recut (and keeps the classify and reference lines).
+    fn profile_is_current(&self) -> bool {
+        match (&self.profile, self.section_line) {
+            (Some(p), Some((a, b))) => p.key == (a, b, self.half_width),
+            _ => false,
+        }
+    }
+
+    /// Remove the profile and the cut line, and go back to the map view.
+    fn close_profile(&mut self, state: &RenderState) {
+        self.profile = None;
+        self.section_line = None;
+        self.awaiting_width = false;
+        with_renderer(state, |r| r.set_profile(&state.device, &[]));
+        if self.view == View::Profile {
+            self.view = self.map_view;
+        }
+        self.status = "Profile closed".into();
+    }
+
+    /// Fit the active 3D or Plan view to the crop box (the other view keeps its own zoom).
+    pub(crate) fn zoom_to_crop(&mut self) {
+        let Some(c) = &self.crop else { return };
+        let (lo, hi) = c.poly.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
+            ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
+        });
+        match self.view {
+            View::Scene => self.camera.request_frame([lo[0], lo[1], c.zmin], [hi[0], hi[1], c.zmax]),
+            View::Plan => self.plan_cam.request_fit(lo, hi),
+            View::Profile => {}
+        }
+    }
+
+    /// Add a corner to the area being drawn, unless it repeats the previous one (`min_dist` apart).
+    pub(crate) fn add_crop_corner(&mut self, w: [f32; 2], min_dist: f32) {
+        if self.crop_draft.len() >= renderer::MAX_CROP_VERTICES {
+            self.status = format!("An area can have at most {} corners", renderer::MAX_CROP_VERTICES);
+            return;
+        }
+        if let Some(last) = self.crop_draft.last() {
+            if (last[0] - w[0]).hypot(last[1] - w[1]) < min_dist {
+                return;
+            }
+        }
+        self.crop_draft.push(w);
+    }
+
+    /// Double-click or Enter closes the area, Backspace removes the last corner, Esc cancels.
+    pub(crate) fn crop_keys(&mut self, ui: &egui::Ui, response: &egui::Response, active: bool) {
+        if !active || ui.ctx().egui_wants_keyboard_input() {
+            return;
+        }
+        let (enter, backspace) = ui.input(|i| {
+            (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Backspace))
+        });
+        if (response.double_clicked_by(egui::PointerButton::Primary) || enter) && self.crop_draft.len() >= 3 {
+            self.finish_crop();
+        }
+        if backspace {
+            self.crop_draft.pop();
+        }
+    }
+
+    /// The crop box as the shader wants it (none when there is no area or it is switched off).
+    pub(crate) fn crop_uniform(&self) -> renderer::CropUniform {
+        match &self.crop {
+            Some(c) if c.on => {
+                let mut u = renderer::CropUniform::new(&c.poly, c.zmin, c.zmax);
+                u.invert = c.invert;
+                u
+            }
+            _ => renderer::CropUniform::none(),
+        }
+    }
+
+    /// Whether point `p` (relative coordinates) is hidden by the crop box.
+    pub(crate) fn outside_crop(&self, p: [f32; 3]) -> bool {
+        let Some(c) = self.crop.as_ref().filter(|c| c.on) else { return false };
+        let inside = p[2] >= c.zmin && p[2] <= c.zmax && point_in_polygon([p[0], p[1]], &c.poly);
+        inside == c.invert
+    }
+
+    /// Close the area being drawn: the box height is fitted to the points inside it.
+    pub(crate) fn finish_crop(&mut self) {
+        let poly = std::mem::take(&mut self.crop_draft);
+        if poly.len() < 3 {
+            return;
+        }
+        let Some(cloud) = &self.cloud else { return };
+        let (mut zmin, mut zmax) = (f32::MAX, f32::MIN);
+        let (lo, hi) = poly.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
+            ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
+        });
+        let mut inside = 0usize;
+        for p in &cloud.positions {
+            if p[0] < lo[0] || p[0] > hi[0] || p[1] < lo[1] || p[1] > hi[1] {
+                continue;
+            }
+            if point_in_polygon([p[0], p[1]], &poly) {
+                zmin = zmin.min(p[2]);
+                zmax = zmax.max(p[2]);
+                inside += 1;
+            }
+        }
+        if inside == 0 {
+            self.status = "No points inside that area".into();
+            return;
+        }
+        self.status = format!("Area box: {} points inside", inside);
+        let invert = self.crop.as_ref().is_some_and(|c| c.invert);
+        self.crop = Some(Crop { poly, zmin: zmin - 0.5, zmax: zmax + 0.5, on: true, invert });
+        self.zoom_to_crop();
+    }
+
+    /// The corners of the cut's swath in plan, or None without a line.
+    pub(crate) fn section_quad(&self) -> Option<[[f32; 2]; 4]> {
+        let (a, b) = self.section_line?;
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+        if len < 1e-6 {
+            return None;
+        }
+        let d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        let n = [-d[1] * self.half_width, d[0] * self.half_width];
+        Some([
+            [a[0] + n[0], a[1] + n[1]],
+            [b[0] + n[0], b[1] + n[1]],
+            [b[0] - n[0], b[1] - n[1]],
+            [a[0] - n[0], a[1] - n[1]],
+        ])
+    }
+
+    /// Move what is grabbed to follow the cursor (`world` is its position on the ground).
+    /// Returns whether the profile's lines still apply (sliding keeps them; moving an
+    /// end changes the cut's length and direction, so they do not).
+    pub(crate) fn apply_grab(&mut self, world: [f32; 2]) -> Option<bool> {
+        let kind = self.grab.as_ref()?.kind;
+        let last = self.grab.as_ref()?.last;
+        let d = [world[0] - last[0], world[1] - last[1]];
+        self.grab.as_mut()?.last = world;
+        if d == [0.0, 0.0] {
+            return None;
+        }
+        let (a, b) = self.section_line?;
+        let add = |p: [f32; 2]| [p[0] + d[0], p[1] + d[1]];
+        let (na, nb, keep) = match kind {
+            GrabKind::Move => (add(a), add(b), true),
+            GrabKind::Start => (add(a), b, false),
+            GrabKind::End => (a, add(b), false),
+        };
+        self.section_line = Some((na, nb));
+        Some(keep)
+    }
+
+    /// Azimuth of the section line in degrees clockwise from north.
+    fn section_azimuth(&self) -> Option<f32> {
+        let (a, b) = self.section_line?;
+        Some((b[0] - a[0]).atan2(b[1] - a[1]).to_degrees().rem_euclid(360.0))
+    }
+
+    /// Arrow keys adjust the section line: Left/Right rotate it (1 degree, 5 with
+    /// Shift); Up/Down slide it away from / toward the viewer (1 unit, 5 with
+    /// Shift). `forward` is the horizontal direction the viewer looks; `None`
+    /// means looking along the section's own left side, as the profile view does.
+    fn section_key_action(&self, ui: &egui::Ui, forward: Option<[f32; 2]>) -> Option<Action> {
+        let (a, b) = self.section_line?;
+        if ui.ctx().egui_wants_keyboard_input() {
+            return None;
+        }
+        let (turn, slide, shift) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::ArrowRight) as i32 - i.key_pressed(egui::Key::ArrowLeft) as i32,
+                i.key_pressed(egui::Key::ArrowUp) as i32 - i.key_pressed(egui::Key::ArrowDown) as i32,
+                i.modifiers.shift,
+            )
+        });
+        let step = if shift { 5.0 } else { 1.0 };
+        if turn != 0 {
+            let az = self.section_azimuth()?;
+            return Some(Action::SetAzimuth((az + turn as f32 * step).rem_euclid(360.0)));
+        }
+        if slide != 0 {
+            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+            if len < 1e-6 {
+                return None;
+            }
+            // Unit normal on the left of the direction of travel (the profile's "into the screen").
+            let n = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+            let sign = match forward {
+                Some(f) if n[0] * f[0] + n[1] * f[1] < 0.0 => -1.0,
+                _ => 1.0,
+            };
+            return Some(Action::MoveSection(sign * slide as f32 * step));
+        }
+        None
+    }
+
+    /// Slide the section sideways by `delta` along its left-hand normal.
+    /// The classification line is kept, since the cut has the same shape.
+    fn move_section(&mut self, state: &RenderState, delta: f32) {
+        let Some((a, b)) = self.section_line else { return };
+        let len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
+        let n = [-(b[1] - a[1]) / len * delta, (b[0] - a[0]) / len * delta];
+        self.section_line = Some(([a[0] + n[0], a[1] + n[1]], [b[0] + n[0], b[1] + n[1]]));
+        self.recut_profile(state, true);
+    }
+
+    /// Re-cut the open profile from the current section line and width.
+    /// The classification line is cleared, since its distances no longer apply.
+    fn refresh_profile(&mut self, state: &RenderState) {
+        self.recut_profile(state, false);
+    }
+
+    fn recut_profile(&mut self, state: &RenderState, keep_poly: bool) {
+        let (Some(cloud), Some((a, b)), Some(p)) =
+            (&self.cloud, self.section_line, self.profile.as_mut())
+        else {
+            return;
+        };
+        let section = Section { a, b, half_width: self.half_width };
+        p.data = section.extract(cloud);
+        p.key = (a, b, self.half_width);
+        if !keep_poly {
+            p.poly.clear();
+            p.refs.clear();
+            p.ref_open = false;
+        }
+        let crop = self.crop.as_ref().filter(|c| c.on);
+        let v = profile_vertices(cloud, &p.data, &self.classes, |i| {
+            crop.is_some_and(|c| {
+                let q = cloud.positions[i];
+                let inside = q[2] >= c.zmin && q[2] <= c.zmax && point_in_polygon([q[0], q[1]], &c.poly);
+                inside == c.invert
+            })
+        });
+        with_renderer(state, |r| r.set_profile(&state.device, &v));
+        self.status = format!(
+            "Profile: {} points, azimuth {:.1}\u{b0}, {:.1} wide",
+            p.data.len(),
+            self.section_azimuth().unwrap_or(0.0),
+            2.0 * self.half_width
+        );
+    }
+
+    /// Rotate the section about its midpoint so it points along `az_deg`.
+    fn set_azimuth(&mut self, state: &RenderState, az_deg: f32) {
+        let Some((a, b)) = self.section_line else { return };
+        let c = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+        let half = 0.5 * (b[0] - a[0]).hypot(b[1] - a[1]);
+        let r = az_deg.to_radians();
+        let d = [r.sin(), r.cos()];
+        self.section_line = Some((
+            [c[0] - d[0] * half, c[1] - d[1] * half],
+            [c[0] + d[0] * half, c[1] + d[1] * half],
+        ));
+        let z = 0.5 * (self.line_z[0] + self.line_z[1]);
+        self.line_z = [z, z];
+        self.refresh_profile(state);
+    }
+
+    fn recolor(&self, state: &RenderState, indices: &[u32]) {
+        let Some(cloud) = &self.cloud else { return };
+        if indices.len() <= 20_000 {
+            with_renderer(state, |r| {
+                for &i in indices {
+                    let c = cloud.classes[i as usize];
+                    r.recolor(&state.queue, i as usize, self.classes.color(c), c);
+                }
+            });
+        } else {
+            // Many points: rewrite whole chunks instead of one point at a time.
+            let chunks: std::collections::BTreeSet<usize> =
+                indices.iter().map(|&i| i as usize / PointRenderer::CHUNK).collect();
+            for c in chunks {
+                let lo = c * PointRenderer::CHUNK;
+                let hi = (lo + PointRenderer::CHUNK).min(cloud.len());
+                let verts: Vec<Vertex> = (lo..hi)
+                    .map(|i| {
+                        let class = cloud.classes[i];
+                        Vertex::new(cloud.positions[i], self.classes.color(class), class, cloud.flags[i])
+                    })
+                    .collect();
+                with_renderer(state, |r| r.rewrite_chunk(&state.queue, c, &verts));
+            }
+        }
+        if let Some(p) = &self.profile {
+            let v = profile_vertices(cloud, &p.data, &self.classes, |i| self.outside_crop(cloud.positions[i]));
+            with_renderer(state, |r| r.set_profile(&state.device, &v));
+        }
+    }
+
+    fn matching_points(&self) -> Vec<u32> {
+        let (Some(cloud), Some(p)) = (&self.cloud, &self.profile) else { return Vec::new() };
+        if p.poly.len() < 2 {
+            return Vec::new();
+        }
+        p.data
+            .matching(&p.poly, self.side, &cloud.classes, &self.from)
+            .into_iter()
+            .map(|k| p.data.indices[k])
+            .filter(|&i| !self.point_hidden(i as usize))
+            .collect()
+    }
+
+    fn apply(&mut self, state: &RenderState) {
+        let global = self.matching_points();
+        self.apply_indices(state, &global);
+    }
+
+    /// Reclassify `global` to the current target class, with Undo.
+    pub(crate) fn apply_indices(&mut self, state: &RenderState, global: &[u32]) {
+        let Some(cloud) = self.cloud.as_mut() else { return };
+        let rec = cloud.reclassify(global, self.to);
+        if rec.indices.is_empty() {
+            self.status = "Nothing to change".into();
+            return;
+        }
+        self.status = format!(
+            "Reclassified {} points to {} ({})",
+            rec.indices.len(),
+            self.to,
+            self.classes.name(self.to)
+        );
+        let indices = rec.indices.clone();
+        self.undo.push(rec);
+        self.recolor(state, &indices);
+    }
+
+    fn save(&mut self) {
+        let Some(cloud) = self.cloud.as_mut() else { return };
+        self.status = match cloud.save() {
+            Ok(0) => "Nothing to save".to_string(),
+            Ok(n) => format!(
+                "Saved {n} changed points to {}",
+                cloud.source_path().map_or(String::new(), |p| p.display().to_string())
+            ),
+            Err(e) => format!("Save failed: {e}"),
+        };
+    }
+
+    fn save_as(&mut self) {
+        let Some(cloud) = self.cloud.as_mut() else { return };
+        let ext = if cloud.source_is_compressed() { "laz" } else { "las" };
+        let default_name = cloud
+            .source_path()
+            .and_then(|p| p.file_stem())
+            .map_or("edited".to_string(), |s| format!("{}_edited", s.to_string_lossy()));
+        let Some(dest) = rfd::FileDialog::new()
+            .add_filter("LAS / LAZ point cloud", &["las", "laz"])
+            .set_file_name(format!("{default_name}.{ext}"))
+            .save_file()
+        else {
+            return;
+        };
+        let dest = if dest.extension().is_none() { dest.with_extension(ext) } else { dest };
+        self.status = match cloud.save_as(&dest) {
+            Ok(n) => format!("Saved copy with {n} changed points to {}; now editing the copy", dest.display()),
+            Err(e) => format!("Save failed: {e}"),
+        };
+    }
+
+    fn undo(&mut self, state: &RenderState) {
+        let (Some(cloud), Some(rec)) = (self.cloud.as_mut(), self.undo.pop()) else { return };
+        cloud.undo(&rec);
+        self.status = format!("Undid reclassification of {} points", rec.indices.len());
+        self.sel_key = None;
+        self.recolor(state, &rec.indices);
+    }
+}
+
+impl eframe::App for App {
+    fn save(&mut self, storage: &mut dyn eframe::Storage) {
+        Settings::store(self, storage);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        self.dev_screenshot(ui.ctx());
+        let state = frame.wgpu_render_state().cloned();
+        let mut req = Requests::default();
+
+        // Developer hook: open a demo profile across the middle of the tile.
+        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_PROFILE").is_ok() {
+            if let Some(c) = &self.cloud {
+                let m = c.center();
+                self.section_line = Some(([m[0] - 600.0, m[1]], [m[0] + 600.0, m[1]]));
+                self.line_z = [m[2]; 2];
+                self.half_width = 40.0;
+                req.action = Some(Action::MakeProfile);
+            }
+        }
+
+        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_SHAPE").is_ok() {
+            self.set_tool(Tool::Classify);
+        }
+        // Developer hook: select a rectangle in Plan with the Classify tool and apply it.
+        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_CLASSIFY").is_ok() {
+            if let Some(m) = self.cloud.as_ref().map(|c| c.center()) {
+                self.set_tool(Tool::Classify);
+                self.cls_draft = vec![
+                    [m[0] - 400.0, m[1] - 250.0, 0.0],
+                    [m[0] + 400.0, m[1] - 250.0, 0.0],
+                    [m[0] + 400.0, m[1] + 250.0, 0.0],
+                    [m[0] - 400.0, m[1] + 250.0, 0.0],
+                ];
+                self.finish_selection(View::Plan, egui::Rect::NOTHING);
+                self.from = vec![2];
+                self.to = 17;
+            }
+        }
+        if self.dev_frames == 40 && std::env::var("LIDAR_DEMO_CLASSIFY").is_ok() {
+            req.action = Some(Action::ApplySelection);
+        }
+
+        // Developer hook: crop to a sample four-sided area near the middle of the tile.
+        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_AREA").is_ok() {
+            if let Some(m) = self.cloud.as_ref().map(|c| c.center()) {
+                self.crop_draft = vec![
+                    [m[0] - 500.0, m[1] - 300.0],
+                    [m[0] + 500.0, m[1] - 300.0],
+                    [m[0] + 600.0, m[1] + 400.0],
+                    [m[0] - 400.0, m[1] + 300.0],
+                ];
+                self.finish_crop();
+            }
+        }
+        if self.dev_frames == 40 && std::env::var("LIDAR_DEMO_AREA").is_ok() {
+            self.set_tool(Tool::Area);
+            if let Some(c) = &mut self.crop {
+                c.invert = std::env::var("LIDAR_AREA_INVERT").is_ok();
+                if let Some(d) = std::env::var("LIDAR_AREA_GROW").ok().and_then(|v| v.parse::<f32>().ok()) {
+                    c.poly = shapes::offset_polygon(&c.poly, d);
+                }
+            }
+        }
+
+        // Developer hook: identify a sample point and open the Points panel.
+        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_IDENTIFY").is_ok() {
+            if let Some(n) = self.cloud.as_ref().map(|c| c.len()) {
+                self.set_tool(Tool::Identify);
+                self.identify_at(n / 2);
+                self.points_open = true;
+                self.imagery.hidden[2] = true;
+            }
+        }
+
+        if matches!(self.view, View::Scene | View::Plan) {
+            self.map_view = self.view;
+        }
+        self.handle_shortcuts(ui, &mut req);
+        self.top_bar(ui, &mut req);
+
+        // Keep 3D and Plan looking at the same spot when switching between them. Only the
+        // centre follows: each keeps its own zoom. The profile is never synced to either.
+        if self.view != self.last_view {
+            match (self.last_view, self.view) {
+                (View::Scene, View::Plan) => {
+                    self.plan_cam.sync_center([self.camera.target[0], self.camera.target[1]]);
+                }
+                (View::Plan, View::Scene) => {
+                    self.camera.sync_center(self.plan_cam.center);
+                }
+                _ => {}
+            }
+            let from = self.last_view;
+            // Remember the tool in use before the profile opens, to give it back on return.
+            if self.view == View::Profile {
+                self.tool_before_profile = Some((from, self.tool));
+            }
+            self.last_view = self.view;
+            self.awaiting_width = false;
+            self.tool_for_new_view();
+            // Coming back from the profile: the same view, with the tool you left (e.g. Section).
+            if from == View::Profile {
+                if let Some((v, t)) = self.tool_before_profile {
+                    if v == self.view && chrome::tools_for(self.view).contains(&t) {
+                        self.tool = t;
+                    }
+                }
+            }
+        }
+
+        self.context_bar(ui, &mut req);
+        self.status_bar(ui);
+        self.tool_rail(ui);
+
+        let detected_epsg = self.cloud.as_ref().and_then(|c| c.crs_epsg);
+        self.imagery.window(ui.ctx(), detected_epsg, state.as_ref());
+        self.help_window(ui.ctx());
+        self.points_window(ui.ctx());
+        self.layers_window(ui.ctx());
+        self.identify_window(ui.ctx());
+
+        // The central area: one view filling it, or the map view beside the profile.
+        egui::CentralPanel::default().show(ui, |ui| {
+            let full = ui.available_rect_before_wrap();
+            let mut imagery_view: Option<(Extent, [f32; 2])> = None;
+            match self.layout {
+                Layout::Single => {
+                    let view = self.view;
+                    imagery_view = self.draw_pane(ui, full, view, &mut req);
+                    if view != View::Profile {
+                        self.layers_icon(ui, full);
+                    }
+                }
+                Layout::Split => {
+                    const HEADER: f32 = 26.0;
+                    const GAP: f32 = 6.0;
+                    let total = full.width() - GAP;
+                    let left_w = (total * self.split_ratio).clamp(240.0, (total - 240.0).max(240.0));
+                    let left = egui::Rect::from_min_size(full.min, egui::vec2(left_w, full.height()));
+                    let right = egui::Rect::from_min_max(egui::pos2(left.max.x + GAP, full.min.y), full.max);
+                    // Draggable divider.
+                    let divider = egui::Rect::from_min_max(
+                        egui::pos2(left.max.x, full.min.y),
+                        egui::pos2(left.max.x + GAP, full.max.y),
+                    );
+                    let drag = ui.interact(divider, egui::Id::unique("split_divider"), egui::Sense::drag());
+                    if drag.dragged() {
+                        self.split_ratio = ((left_w + drag.drag_delta().x) / total).clamp(0.2, 0.8);
+                    }
+                    if drag.hovered() || drag.dragged() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                    }
+                    ui.painter().rect_filled(divider, 0.0, Color32::from_gray(42));
+                    for (pane, view) in [(left, self.map_view), (right, View::Profile)] {
+                        let head = egui::Rect::from_min_size(pane.min, egui::vec2(pane.width(), HEADER));
+                        let body = egui::Rect::from_min_max(pane.min + egui::vec2(0.0, HEADER), pane.max);
+                        self.pane_header(ui, head, view);
+                        let drawn = self.draw_pane(ui, body, view, &mut req);
+                        if view != View::Profile {
+                            self.layers_icon(ui, body);
+                        }
+                        if let Some(v) = drawn {
+                            imagery_view = Some(v);
+                        }
+                    }
+                }
+            }
+            // Imagery: finish downloads, upload textures, refetch in View mode.
+            if let (Some(state), Some(cloud)) = (&state, self.cloud.as_ref()) {
+                self.imagery.update(ui.ctx(), state, cloud, imagery_view);
+            }
+            // Arrow keys adjust the section line in every view.
+            let forward = match self.view {
+                View::Scene => Some([-self.camera.yaw.sin(), self.camera.yaw.cos()]),
+                View::Plan => Some([0.0, 1.0]),
+                View::Profile => None,
+            };
+            if let Some(a) = self.section_key_action(ui, forward) {
+                req.action = Some(a);
+            }
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Z)) {
+                req.action = Some(Action::Undo);
+            }
+            if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) {
+                req.save = true;
+            }
+        });
+
+        if req.save {
+            self.save();
+        }
+        if req.save_as {
+            self.save_as();
+        }
+        if req.open {
+            if let (Some(path), Some(state)) = (pick_las(), &state) {
+                self.open(state, &path);
+            }
+        }
+        if let Some(state) = &state {
+            // The area box changed: the profile hides points outside it.
+            let sig = self.crop.as_ref().filter(|c| c.on).map_or(0u64, |c| {
+                let mut h = c.poly.len() as u64 ^ c.zmin.to_bits() as u64 ^ ((c.zmax.to_bits() as u64) << 20);
+                for p in &c.poly {
+                    h = h.rotate_left(7) ^ p[0].to_bits() as u64 ^ ((p[1].to_bits() as u64) << 13);
+                }
+                h ^ if c.invert { 0x5555 } else { 0 } | 1
+            });
+            if sig != self.profile_crop_sig {
+                self.profile_crop_sig = sig;
+                if self.profile.is_some() {
+                    self.refresh_profile(state);
+                }
+            }
+            match req.action.take() {
+                Some(Action::MakeProfile) => self.make_profile(state),
+                Some(Action::ShowProfile) => {
+                    if !self.profile_is_current() {
+                        self.make_profile(state);
+                    }
+                    if self.profile.is_some() {
+                        self.view = View::Profile;
+                    }
+                }
+                Some(Action::SetAzimuth(az)) => self.set_azimuth(state, az),
+                Some(Action::MoveSection(d)) => self.move_section(state, d),
+                Some(Action::RefreshProfile) => self.refresh_profile(state),
+                Some(Action::CloseProfile) => self.close_profile(state),
+                Some(Action::ApplySelection) => self.apply_selection(state),
+                Some(Action::SectionEdited { keep_poly }) => self.recut_profile(state, keep_poly),
+                Some(Action::Apply) => self.apply(state),
+                Some(Action::Undo) => self.undo(state),
+                None => {}
+            }
+        }
+    }
+}
+
+fn pick_las() -> Option<String> {
+    rfd::FileDialog::new()
+        .add_filter("LAS / LAZ point cloud", &["las", "laz"])
+        .pick_file()
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// LP360-style defaults, plus overrides from `classes.csv` in the working
+/// directory or next to the executable (`id,name,r,g,b` per line).
+fn load_class_table() -> ClassTable {
+    let mut table = ClassTable::default();
+    let mut candidates = vec![std::path::PathBuf::from("classes.csv")];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("classes.csv"));
+        }
+    }
+    for path in candidates {
+        if table.load_csv(&path).is_ok() {
+            break;
+        }
+    }
+    table
+}
+
+/// Perpendicular distance in plan from point `q` to the line through `a` and `b`.
+fn perp_distance(a: [f32; 2], b: [f32; 2], q: [f32; 2]) -> f32 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len = dx.hypot(dy).max(1e-6);
+    (((q[0] - a[0]) * -dy + (q[1] - a[1]) * dx) / len).abs()
+}
+
+/// Nearest profile point to world position `w` (distance along section, elevation)
+/// within `radius`, if any.
+fn snap_to_points(data: &ProfileData, w: [f32; 2], radius: f32) -> Option<[f32; 2]> {
+    let r2 = radius * radius;
+    let mut best: Option<(f32, [f32; 2])> = None;
+    for k in 0..data.len() {
+        let (dx, dz) = (data.s[k] - w[0], data.z[k] - w[1]);
+        if dx.abs() > radius || dz.abs() > radius {
+            continue;
+        }
+        let d = dx * dx + dz * dz;
+        if d <= r2 && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, [data.s[k], data.z[k]]));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
+impl App {
+    /// Developer hook: with LIDAR_SCREENSHOT=path set, save a screenshot of the
+    /// app's own window after a few seconds and exit.
+    fn dev_screenshot(&mut self, ctx: &egui::Context) {
+        let Ok(path) = std::env::var("LIDAR_SCREENSHOT") else { return };
+        ctx.request_repaint();
+        self.dev_frames += 1;
+        let wait: u32 = std::env::var("LIDAR_SCREENSHOT_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+        if self.dev_frames == wait {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(
+                move |img| {
+                    let [w, h] = img.size;
+                    let _ = image::save_buffer(&path, img.as_raw(), w as u32, h as u32, image::ColorType::Rgba8);
+                    eprintln!("screenshot saved to {path}");
+                    std::process::exit(0);
+                },
+            )));
+        }
+    }
+}
+
+/// Ring around the identified point.
+fn draw_marker(painter: &egui::Painter, pos: egui::Pos2) {
+    painter.circle_stroke(pos, 11.0, Stroke::new(3.0, Color32::BLACK));
+    painter.circle_stroke(pos, 11.0, Stroke::new(1.5, Color32::from_rgb(255, 235, 80)));
+}
+
+/// Index (into the profile) of the point nearest world position `w` within `radius`.
+fn nearest_profile_point(data: &ProfileData, w: [f32; 2], radius: f32) -> Option<usize> {
+    let r2 = radius * radius;
+    let mut best: Option<(f32, usize)> = None;
+    for k in 0..data.len() {
+        let (dx, dz) = (data.s[k] - w[0], data.z[k] - w[1]);
+        if dx.abs() > radius || dz.abs() > radius {
+            continue;
+        }
+        let d = dx * dx + dz * dz;
+        if d <= r2 && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, k));
+        }
+    }
+    best.map(|(_, k)| k)
+}
+
+/// Even-odd point-in-polygon test.
+fn point_in_polygon(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
+    let mut inside = false;
+    let mut j = poly.len().wrapping_sub(1);
+    for i in 0..poly.len() {
+        let (vi, vj) = (poly[i], poly[j]);
+        if (vi[1] > p[1]) != (vj[1] > p[1])
+            && p[0] < (vj[0] - vi[0]) * (p[1] - vi[1]) / (vj[1] - vi[1]) + vi[0]
+        {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Maximized by default; `LIDAR_WINDOW=WxH` opens a fixed-size window instead (for testing).
+fn dev_viewport() -> egui::ViewportBuilder {
+    let size = std::env::var("LIDAR_WINDOW").ok().and_then(|v| {
+        let (w, h) = v.split_once('x')?;
+        Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?])
+    });
+    match size {
+        Some(s) => egui::ViewportBuilder::default().with_inner_size(s),
+        None => egui::ViewportBuilder::default().with_maximized(true),
+    }
+}
