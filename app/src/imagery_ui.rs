@@ -233,6 +233,11 @@ pub fn cloud_extent(cloud: &PointCloud) -> Extent {
 }
 
 impl ImageryState {
+    /// The point cloud's coordinate system, if it could be read.
+    pub fn projection(&self) -> Option<&pointsmith_imagery::Projection> {
+        self.projection.as_deref()
+    }
+
     pub fn on_cloud_loaded(&mut self, cloud: &PointCloud) {
         if let Some(code) = cloud.crs_epsg {
             self.epsg = service_epsg(code);

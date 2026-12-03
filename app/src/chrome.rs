@@ -194,6 +194,9 @@ impl App {
         if pressed(ui, egui::Key::L) {
             self.layers_open = !self.layers_open;
         }
+        if pressed(ui, egui::Key::O) && self.cloud.is_some() {
+            self.oblique_key = true;
+        }
         if pressed(ui, egui::Key::P) {
             self.points_open = !self.points_open;
         }
@@ -241,6 +244,13 @@ impl App {
                         .on_hover_text("Wheel zooms, right or middle drag pans");
                     ui.separator();
                     ui.checkbox(&mut self.imagery.open, "Imagery panel").on_hover_text("Shortcut: I");
+                    ui.separator();
+                    ui.label("Oblique viewer link (O)");
+                    ui.add(egui::TextEdit::singleline(&mut self.oblique_url).desired_width(360.0))
+                        .on_hover_text("Opened in the browser by O. {lat} and {lon} are replaced with the spot under the mouse.");
+                    if self.oblique_url != crate::oblique::DEFAULT_URL && ui.small_button("Reset to default").clicked() {
+                        self.oblique_url = crate::oblique::DEFAULT_URL.to_string();
+                    }
                 });
                 ui.menu_button("Help", |ui| {
                     if ui.button("Keyboard shortcuts").clicked() {
@@ -1070,6 +1080,8 @@ impl App {
         let text: String = rows.iter().map(|(k, v)| format!("{k}\t{v}\n")).collect();
         let mut open = true;
         let mut copy = false;
+        let mut oblique = false;
+        let spot = [cloud.positions[index][0], cloud.positions[index][1]];
         egui::Window::new("Identify").open(&mut open).default_pos([ctx.content_rect().right() - 330.0, 110.0]).resizable(false).show(ctx, |ui| {
             ui.label(RichText::new(format!("Point {}", group(index as u64))).strong().color(ACCENT));
             ui.add_space(2.0);
@@ -1081,12 +1093,20 @@ impl App {
                 }
             });
             ui.add_space(4.0);
-            if ui.button("Copy").on_hover_text("Copy these values to the clipboard").clicked() {
-                copy = true;
-            }
+            ui.horizontal(|ui| {
+                if ui.button("Copy").on_hover_text("Copy these values to the clipboard").clicked() {
+                    copy = true;
+                }
+                if ui.button("Oblique viewer").on_hover_text("Open the oblique viewer at this point (O over any spot)").clicked() {
+                    oblique = true;
+                }
+            });
         });
         if copy {
             ctx.copy_text(text);
+        }
+        if oblique {
+            self.open_oblique(ctx, spot);
         }
         if !open {
             self.identified = None;
@@ -1118,6 +1138,7 @@ impl App {
                 ("T", "Switch between one full-window view and the split layout"),
                 ("V / I / S / C / M", "Tools: Navigate, Identify, Section, Classify, Measure"),
                 ("L", "Layers: turn points and imagery on and off"),
+                ("O", "Open the oblique viewer at the spot under the mouse (link set in the View menu)"),
                 ("P", "Points panel: turn classes on and off"),
                 ("B", "Imagery panel"),
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),

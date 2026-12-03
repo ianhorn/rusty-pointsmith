@@ -3,6 +3,7 @@ mod chrome;
 mod panes;
 mod image_renderer;
 mod imagery_ui;
+mod oblique;
 mod renderer;
 mod selection;
 mod shapes;
@@ -211,6 +212,10 @@ struct App {
     crop_grab_z: f32,
     /// How far Grow and Shrink move the edges, in map units.
     area_margin: f32,
+    /// Oblique viewer link template, with `{lat}` and `{lon}` (View menu).
+    oblique_url: String,
+    /// O was pressed this frame; the pane under the mouse (or the view centre) answers it.
+    oblique_key: bool,
     profile_crop_sig: u64,
     /// Bottom-right corner of the layers icon, where the Layers window opens.
     layers_anchor: egui::Pos2,
@@ -316,6 +321,8 @@ impl App {
             crop_grab: None,
             crop_grab_z: 0.0,
             area_margin: 10.0,
+            oblique_url: oblique::DEFAULT_URL.to_string(),
+            oblique_key: false,
             profile_crop_sig: 0,
             layers_anchor: egui::Pos2::ZERO,
             identified: None,
@@ -1099,6 +1106,12 @@ impl eframe::App for App {
                             imagery_view = Some(v);
                         }
                     }
+                }
+            }
+            // O with the mouse outside the panes: the middle of the active view.
+            if std::mem::take(&mut self.oblique_key) {
+                if let Some(spot) = self.oblique_view_center() {
+                    self.open_oblique(ui.ctx(), spot);
                 }
             }
             // Imagery: finish downloads, upload textures, refetch in View mode.

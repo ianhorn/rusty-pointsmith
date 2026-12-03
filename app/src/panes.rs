@@ -862,6 +862,14 @@ impl App {
                     }
                 }
             }
+        if self.oblique_key && self.cloud.is_some() {
+            if let Some(pos) = response.hover_pos() {
+                self.oblique_key = false;
+                if let Some(spot) = self.oblique_spot_at(view, pos, rect) {
+                    self.open_oblique(ui.ctx(), spot);
+                }
+            }
+        }
         if let Some(i) = identify_request {
             self.identify_at(i);
         }
