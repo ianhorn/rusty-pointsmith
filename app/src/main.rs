@@ -1,3 +1,6 @@
+// Release builds are a plain Windows GUI app: no console window behind it.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod camera;
 mod chrome;
 mod panes;
@@ -21,10 +24,13 @@ use settings::Settings;
 
 const BACKGROUND: Color32 = Color32::from_rgb(18, 20, 26);
 
+/// The app's name; also names its per-user settings folder.
+const APP_ID: &str = "Rusty Pointsmith";
+
 fn main() -> eframe::Result {
     let path = std::env::args().nth(1);
     eframe::run_native(
-        "Rusty Pointsmith",
+        APP_ID,
         eframe::NativeOptions {
             renderer: eframe::Renderer::Wgpu,
             viewport: dev_viewport(),
@@ -216,6 +222,8 @@ struct App {
     oblique_url: String,
     /// O was pressed this frame; the pane under the mouse (or the view centre) answers it.
     oblique_key: bool,
+    /// Height of each view's pane (3D, Plan, Profile) when last drawn, for its scale.
+    pane_heights: [f32; 3],
     profile_crop_sig: u64,
     /// Bottom-right corner of the layers icon, where the Layers window opens.
     layers_anchor: egui::Pos2,
@@ -323,6 +331,7 @@ impl App {
             area_margin: 10.0,
             oblique_url: oblique::DEFAULT_URL.to_string(),
             oblique_key: false,
+            pane_heights: [0.0; 3],
             profile_crop_sig: 0,
             layers_anchor: egui::Pos2::ZERO,
             identified: None,
@@ -1192,11 +1201,22 @@ fn pick_las() -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-/// LP360-style defaults, plus overrides from `classes.csv` in the working
-/// directory or next to the executable (`id,name,r,g,b` per line).
+/// The per-user folder for this app's own files, e.g. `%APPDATA%\Rusty Pointsmith`
+/// on Windows (eframe keeps its settings in a `data` folder inside it).
+fn user_folder() -> Option<std::path::PathBuf> {
+    let dir = eframe::storage_dir(APP_ID)?;
+    Some(if dir.ends_with("data") { dir.parent()?.to_path_buf() } else { dir })
+}
+
+/// LP360-style defaults, plus overrides from the first `classes.csv` found in
+/// the working directory, the per-user folder ([`user_folder`]), or next to the
+/// executable (`id,name,r,g,b` per line). Installed copies use the per-user one.
 fn load_class_table() -> ClassTable {
     let mut table = ClassTable::default();
     let mut candidates = vec![std::path::PathBuf::from("classes.csv")];
+    if let Some(dir) = user_folder() {
+        candidates.push(dir.join("classes.csv"));
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("classes.csv"));
@@ -1295,14 +1315,35 @@ fn point_in_polygon(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
     inside
 }
 
-/// Maximized by default; `LIDAR_WINDOW=WxH` opens a fixed-size window instead (for testing).
+/// The app icon, for the window title bar, taskbar and dock.
+fn app_icon() -> Option<egui::IconData> {
+    let img = image::load_from_memory(include_bytes!("../icons/256x256.png")).ok()?.to_rgba8();
+    let (width, height) = img.dimensions();
+    Some(egui::IconData { rgba: img.into_raw(), width, height })
+}
+
+/// The main window: maximized with the app icon; `LIDAR_WINDOW=WxH` opens a
+/// fixed-size window instead (for testing).
 fn dev_viewport() -> egui::ViewportBuilder {
+    let base = match app_icon() {
+        Some(icon) => egui::ViewportBuilder::default().with_icon(std::sync::Arc::new(icon)),
+        None => egui::ViewportBuilder::default(),
+    };
     let size = std::env::var("LIDAR_WINDOW").ok().and_then(|v| {
         let (w, h) = v.split_once('x')?;
         Some([w.parse::<f32>().ok()?, h.parse::<f32>().ok()?])
     });
     match size {
-        Some(s) => egui::ViewportBuilder::default().with_inner_size(s),
-        None => egui::ViewportBuilder::default().with_maximized(true),
+        Some(s) => base.with_inner_size(s),
+        None => base.with_maximized(true),
+    }
+}
+
+/// Index of a view in per-view arrays: 3D, Plan, Profile.
+pub(crate) fn view_slot(view: View) -> usize {
+    match view {
+        View::Scene => 0,
+        View::Plan => 1,
+        View::Profile => 2,
     }
 }

@@ -48,6 +48,7 @@ impl App {
         let visible = self.imagery.visible_mask();
         let ref_mode = tool == Tool::Measure;
         let mut identify_request: Option<usize> = None;
+        self.pane_heights[crate::view_slot(view)] = rect.height();
         if view == View::Profile && self.profile.is_none() {
             painter.text(
                 rect.center(),

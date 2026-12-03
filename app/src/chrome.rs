@@ -247,7 +247,7 @@ impl App {
                     ui.separator();
                     ui.label("Oblique viewer link (O)");
                     ui.add(egui::TextEdit::singleline(&mut self.oblique_url).desired_width(360.0))
-                        .on_hover_text("Opened in the browser by O. {lat} and {lon} are replaced with the spot under the mouse.");
+                        .on_hover_text("Opened in the browser by O. {lat} and {lon} are replaced with the spot under the mouse, and {zoom} with the web-map zoom level that matches the current view.");
                     if self.oblique_url != crate::oblique::DEFAULT_URL && ui.small_button("Reset to default").clicked() {
                         self.oblique_url = crate::oblique::DEFAULT_URL.to_string();
                     }
@@ -1106,7 +1106,7 @@ impl App {
             ctx.copy_text(text);
         }
         if oblique {
-            self.open_oblique(ctx, spot);
+            self.open_oblique(ctx, self.spot_in_active_view(spot));
         }
         if !open {
             self.identified = None;

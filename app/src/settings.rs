@@ -161,7 +161,13 @@ impl Settings {
         app.to = self.to_class;
         app.layout = if self.split { Layout::Split } else { Layout::Single };
         app.split_ratio = self.split_ratio.clamp(0.2, 0.8);
-        app.oblique_url = if self.oblique_url.trim().is_empty() { crate::oblique::DEFAULT_URL.to_string() } else { self.oblique_url.clone() };
+        // An empty link, or the first default (fixed zoom 17.5), becomes the current default.
+        let url = self.oblique_url.trim();
+        app.oblique_url = if url.is_empty() || url == crate::oblique::OLD_DEFAULT_URL {
+            crate::oblique::DEFAULT_URL.to_string()
+        } else {
+            url.to_string()
+        };
         let s = &self.imagery;
         let i = &mut app.imagery;
         i.open = s.open;

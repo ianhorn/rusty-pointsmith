@@ -37,6 +37,21 @@ natively on Windows, macOS and Linux and handles tiles of tens of millions of po
   - **LAZ:** the file is rewritten.
   - **Save a copy:** writes the edits into a new file. Edits can be undone with Ctrl+Z.
 
+## Install
+
+Download the installer for your system from the
+[Releases](https://github.com/ianhorn/rusty-pointsmith/releases) page:
+
+| System | File |
+| --- | --- |
+| Windows | `…_x64-setup.exe` (installs for you only, no admin rights) or `…_x64_en-US.msi` (all users) |
+| macOS | `….dmg`: open it and drag Rusty Pointsmith to Applications |
+| Linux | `….deb` for Debian/Ubuntu, or `….AppImage` for any distribution |
+
+The installers aren't code-signed yet. On Windows, SmartScreen may say "Windows protected
+your PC": choose **More info > Run anyway**. On macOS, right-click the app and choose
+**Open** the first time.
+
 ## Build and run
 
 You need a recent stable [Rust toolchain](https://rustup.rs) (edition 2024).
@@ -57,9 +72,18 @@ sudo apt-get install libxkbcommon-dev libgtk-3-dev libwayland-dev
 ## Class names and colors
 
 Rusty Pointsmith starts with the LP360 class table (ASPRS 0–18 plus the extended classes
-19–35) and adds class 68, Light pole, and class 69, Construction crane. To rename or recolor classes, or to add your own, create
-a `classes.csv` file in the folder you launch from or next to the executable. See
-[`classes.csv.example`](classes.csv.example) for the format.
+19–35) and adds class 68, Light pole, and class 69, Construction crane. To rename or
+recolor classes, or to add your own, create a `classes.csv` file. The first one found is used,
+looking in this order:
+
+1. the folder you launch from;
+2. your per-user folder, which is where an installed copy should keep it:
+   - Windows: `%APPDATA%\Rusty Pointsmith\classes.csv`
+   - macOS: `~/Library/Application Support/Rusty-Pointsmith/classes.csv`
+   - Linux: `~/.local/share/rustypointsmith/classes.csv`
+3. next to the executable.
+
+See [`classes.csv.example`](classes.csv.example) for the format.
 
 Class numbers above 31 can only be stored in LAS 1.4 files with point format 6 or higher.
 
