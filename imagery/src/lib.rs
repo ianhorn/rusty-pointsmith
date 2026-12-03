@@ -4,6 +4,7 @@
 //! reprojection is needed.
 
 pub mod proj;
+mod arcgis;
 mod geotiff;
 mod rangeio;
 mod tiles;
@@ -236,8 +237,28 @@ fn decode(bytes: &[u8], extent: Extent) -> Result<Image, Error> {
 }
 
 pub(crate) fn download(url: &str) -> Result<Vec<u8>, Error> {
+    download_within(url, Duration::from_secs(90))
+}
+
+/// A short text response, such as a service's JSON description.
+pub(crate) fn download_text(url: &str, timeout: Duration) -> Result<String, Error> {
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(timeout)).build().into();
+    agent
+        .get(url)
+        .header("User-Agent", "rusty-pointsmith")
+        .call()
+        .map_err(|e| Error::Http(e.to_string()))?
+        .body_mut()
+        .with_config()
+        .limit(16 * 1024 * 1024)
+        .read_to_string()
+        .map_err(|e| Error::Http(e.to_string()))
+}
+
+/// Download an image, giving up after `timeout`.
+pub(crate) fn download_within(url: &str, timeout: Duration) -> Result<Vec<u8>, Error> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(90)))
+        .timeout_global(Some(timeout))
         .http_status_as_error(false)
         .build()
         .into();
@@ -282,7 +303,57 @@ pub fn fetch(req: &Request, cache: Option<&Cache>) -> Result<Image, Error> {
             }
         }
     }
-    let bytes = download(&req.url())?;
+    if let Source::ArcGis { url } = &req.source {
+        return fetch_arcgis(req, url, cache);
+    }
+    fetch_export(req, cache, Duration::from_secs(90))
+}
+
+/// ArcGIS: the dynamic export, or the service's tile cache if the export doesn't
+/// answer (see [`arcgis`]). Tiles need the point cloud's projection.
+fn fetch_arcgis(req: &Request, url: &str, cache: Option<&Cache>) -> Result<Image, Error> {
+    let base = arcgis::base(url);
+    let tiles = || if req.proj.is_some() { arcgis::tile_cache(&base) } else { None };
+    let from_tiles = |t: arcgis::TileCache, why: &str| -> Result<Image, Error> {
+        let mut img = tiles::fetch_xyz(req, &t.template, t.max_zoom, cache)?;
+        let note = format!("{why}, so its tile cache was used instead.");
+        img.warning = Some(match img.warning.take() {
+            Some(w) => format!("{note} {w}"),
+            None => note,
+        });
+        Ok(img)
+    };
+    if arcgis::export_recently_failed(&base) {
+        if let Some(t) = tiles() {
+            return from_tiles(t, "The service's export didn't respond recently");
+        }
+    }
+    // With a fallback ready, don't wait the full 90 s for the export.
+    let fallback = tiles();
+    let timeout = if fallback.is_some() { arcgis::EXPORT_TIMEOUT_WITH_FALLBACK } else { Duration::from_secs(90) };
+    match fetch_export(req, cache, timeout) {
+        Ok(img) => Ok(img),
+        Err(e @ (Error::Http(_) | Error::Service(_))) => match fallback {
+            Some(t) => {
+                arcgis::mark_export_failed(&base);
+                from_tiles(t, "The service's export didn't respond")
+            }
+            None => Err(e),
+        },
+        Err(e) => Err(e),
+    }
+}
+
+/// One image from the service's own export URL ([`Request::url`]), cached.
+fn fetch_export(req: &Request, cache: Option<&Cache>, timeout: Duration) -> Result<Image, Error> {
+    if let Some(c) = cache {
+        if let Ok(bytes) = std::fs::read(c.path(req)) {
+            if let Ok(img) = decode(&bytes, req.extent) {
+                return Ok(img);
+            }
+        }
+    }
+    let bytes = download_within(&req.url(), timeout)?;
     let img = decode(&bytes, req.extent)?;
     if let Some(c) = cache {
         std::fs::create_dir_all(&c.dir)?;

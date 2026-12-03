@@ -9,12 +9,17 @@ fn main() {
     };
     let px: u32 = a[7].parse().unwrap();
     let req = Request {
-        source: Source::ArcGis { url: a[1].clone() },
+        // A URL with `{z}` is an XYZ tile template; anything else is ArcGIS REST.
+        source: if a[1].contains("{z}") {
+            Source::Xyz { template: a[1].clone(), max_zoom: 20 }
+        } else {
+            Source::ArcGis { url: a[1].clone() }
+        },
         format: Format::Jpeg,
         epsg: a[2].parse().unwrap(),
         extent,
         size: extent.size_for(px),
-        proj: None,
+        proj: pointsmith_imagery::Projection::from_epsg(a[2].parse().unwrap()).map(std::sync::Arc::new),
     };
     println!("GET {}", req.url());
     let cache = Cache::new(&a[9]);

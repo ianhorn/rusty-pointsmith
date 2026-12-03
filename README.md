@@ -57,7 +57,7 @@ sudo apt-get install libxkbcommon-dev libgtk-3-dev libwayland-dev
 ## Class names and colors
 
 Rusty Pointsmith starts with the LP360 class table (ASPRS 0–18 plus the extended classes
-19–35) and adds class 68, Light pole. To rename or recolor classes, or to add your own, create
+19–35) and adds class 68, Light pole, and class 69, Construction crane. To rename or recolor classes, or to add your own, create
 a `classes.csv` file in the folder you launch from or next to the executable. See
 [`classes.csv.example`](classes.csv.example) for the format.
 

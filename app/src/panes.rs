@@ -485,7 +485,7 @@ impl App {
                                 if let Some((a, b)) = self.crop_drag.take() {
                                     if (a[0] - b[0]).abs() > 1e-3 && (a[1] - b[1]).abs() > 1e-3 {
                                         self.crop_draft = vec![[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
-                                        self.finish_crop();
+                                        self.finish_new_crop();
                                     }
                                 }
                             }

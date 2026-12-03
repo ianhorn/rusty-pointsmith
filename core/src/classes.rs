@@ -1,5 +1,5 @@
 //! Class names and display colors. Defaults follow the LP360 class table
-//! (ASPRS 0-18 plus LP360's extended classes 19-35) and this app's own Light pole (68);
+//! (ASPRS 0-18 plus LP360's extended classes 19-35) and this app's own Light pole (68) and Construction crane (69);
 //! any class number 0-255
 //! is valid and can be named/colored via a `classes.csv` override.
 
@@ -50,6 +50,7 @@ const DEFAULTS: &[(u8, &str, [u8; 3])] = &[
     (34, "Guy wire", [200, 190, 170]),
     (35, "Jumper wire", [255, 170, 0]),
     (68, "Light pole", [200, 255, 50]),
+    (69, "Construction crane", [255, 100, 0]),
 ];
 
 impl Default for ClassTable {
@@ -137,7 +138,10 @@ mod tests {
         assert_eq!(t.name(36), "Reserved");
         assert_eq!(t.name(68), "Light pole");
         assert_eq!(t.color(68), [200, 255, 50]);
+        assert_eq!(t.name(69), "Construction crane");
+        assert_eq!(t.color(69), [255, 100, 0]);
         assert!(t.menu_classes([]).contains(&68));
+        assert!(t.menu_classes([]).contains(&69));
         assert_eq!(t.name(100), "Class 100");
         assert_eq!(t.apply_csv("# comment\n100, Solar panel, 1,2,3\n28,Rooftop equipment\nbad"), 2);
         assert_eq!(t.name(100), "Solar panel");

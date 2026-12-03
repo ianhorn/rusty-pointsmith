@@ -610,7 +610,7 @@ impl App {
             (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Backspace))
         });
         if (response.double_clicked_by(egui::PointerButton::Primary) || enter) && self.crop_draft.len() >= 3 {
-            self.finish_crop();
+            self.finish_new_crop();
         }
         if backspace {
             self.crop_draft.pop();
@@ -637,12 +637,21 @@ impl App {
     }
 
     /// Close the area being drawn: the box height is fitted to the points inside it.
-    pub(crate) fn finish_crop(&mut self) {
+    /// Close a newly drawn area box and hand over to Navigate, so the view can be
+    /// turned and inspected straight away.
+    pub(crate) fn finish_new_crop(&mut self) {
+        if self.finish_crop() {
+            self.set_tool(Tool::Navigate);
+        }
+    }
+
+    /// Returns whether a box was made.
+    pub(crate) fn finish_crop(&mut self) -> bool {
         let poly = std::mem::take(&mut self.crop_draft);
         if poly.len() < 3 {
-            return;
+            return false;
         }
-        let Some(cloud) = &self.cloud else { return };
+        let Some(cloud) = &self.cloud else { return false };
         let (mut zmin, mut zmax) = (f32::MAX, f32::MIN);
         let (lo, hi) = poly.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
             ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
@@ -660,12 +669,13 @@ impl App {
         }
         if inside == 0 {
             self.status = "No points inside that area".into();
-            return;
+            return false;
         }
         self.status = format!("Area box: {} points inside", inside);
         let invert = self.crop.as_ref().is_some_and(|c| c.invert);
         self.crop = Some(Crop { poly, zmin: zmin - 0.5, zmax: zmax + 0.5, on: true, invert });
         self.zoom_to_crop();
+        true
     }
 
     /// The corners of the cut's swath in plan, or None without a line.

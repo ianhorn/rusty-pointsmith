@@ -480,7 +480,7 @@ impl App {
                 }
             };
             self.crop_draft = poly;
-            self.finish_crop();
+            self.finish_new_crop();
         }
     }
 }

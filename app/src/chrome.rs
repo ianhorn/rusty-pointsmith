@@ -185,13 +185,13 @@ impl App {
         {
             req.action = Some(Action::CloseProfile);
         }
-        if pressed(ui, egui::Key::L) {
+        if pressed(ui, egui::Key::T) {
             self.layout = if self.layout == Layout::Single { Layout::Split } else { Layout::Single };
         }
         if pressed(ui, egui::Key::B) {
             self.imagery.open = !self.imagery.open;
         }
-        if pressed(ui, egui::Key::Y) {
+        if pressed(ui, egui::Key::L) {
             self.layers_open = !self.layers_open;
         }
         if pressed(ui, egui::Key::P) {
@@ -249,7 +249,7 @@ impl App {
                     }
                 });
                 ui.separator();
-                // View tabs (keys 1, 2, 3) and the layout switch (L).
+                // View tabs (keys 1, 2, 3) and the layout switch (T).
                 ui.selectable_value(&mut self.view, View::Scene, "3D  1").on_hover_text("The 3D view (1)");
                 ui.selectable_value(&mut self.view, View::Plan, "Plan  2").on_hover_text("The top-down view (2)");
                 let has_section = self.section_line.is_some();
@@ -263,9 +263,9 @@ impl App {
                 }
                 ui.separator();
                 ui.selectable_value(&mut self.layout, Layout::Single, "Single")
-                    .on_hover_text("One view fills the window (L)");
+                    .on_hover_text("One view fills the window (T)");
                 ui.selectable_value(&mut self.layout, Layout::Split, "Split")
-                    .on_hover_text("The map view beside the profile, linked (L)");
+                    .on_hover_text("The map view beside the profile, linked (T)");
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let save_label = if unsaved > 0 { format!("Save ({unsaved})") } else { "Save".to_string() };
@@ -575,7 +575,7 @@ impl App {
         if !self.crop_draft.is_empty() {
             ui.label(format!("{} corners placed", self.crop_draft.len()));
             if ui.add_enabled(self.crop_draft.len() >= 3, egui::Button::new("Finish")).on_hover_text("Enter").clicked() {
-                self.finish_crop();
+                self.finish_new_crop();
             }
             if ui.button("Cancel").on_hover_text("Esc").clicked() {
                 self.crop_draft.clear();
@@ -855,7 +855,7 @@ impl App {
         self.layers_anchor = egui::pos2(rect.max.x, rect.max.y + 6.0);
         let resp = ui
             .interact(rect, ui.scope_id().with("layers_icon"), egui::Sense::click())
-            .on_hover_text("Layers: turn points and imagery on and off (Y)");
+            .on_hover_text("Layers: turn points and imagery on and off (L)");
         if resp.clicked() {
             self.layers_open = !self.layers_open;
         }
@@ -1115,9 +1115,9 @@ impl App {
             };
             section(ui, "Everywhere", &[
                 ("1 / 2 / 3", "3D, Plan, Profile (3 needs a cut)"),
-                ("L", "Switch between one full-window view and the split layout"),
+                ("T", "Switch between one full-window view and the split layout"),
                 ("V / I / S / C / M", "Tools: Navigate, Identify, Section, Classify, Measure"),
-                ("Y", "Layers: turn points and imagery on and off"),
+                ("L", "Layers: turn points and imagery on and off"),
                 ("P", "Points panel: turn classes on and off"),
                 ("B", "Imagery panel"),
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
