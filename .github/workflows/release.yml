@@ -64,6 +64,15 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libfuse2 file
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version 0.11.8
+      - name: Pre-fetch AppRun with read/execute for everyone
+        # cargo-packager saves AppRun as 0764, which appimagetool now rejects
+        # ("needs at least mode 0755"). It reuses a copy already in its cache.
+        if: runner.os == 'Linux'
+        run: |
+          dir="${XDG_CACHE_HOME:-$HOME/.cache}/.cargo-packager/AppImage"
+          mkdir -p "$dir"
+          curl -fsSL -o "$dir/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 755 "$dir/AppRun-x86_64"
       - name: Build installers
         working-directory: app
         env:
