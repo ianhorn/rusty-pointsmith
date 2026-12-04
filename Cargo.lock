@@ -2639,7 +2639,7 @@ dependencies = [
 
 [[package]]
 name = "pointsmith"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytemuck",
  "eframe",
@@ -2656,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "pointsmith-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "las",
  "memmap2",
@@ -2665,7 +2665,7 @@ dependencies = [
 
 [[package]]
 name = "pointsmith-imagery"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "image",
  "thiserror 2.0.21",
