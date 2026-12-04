@@ -24,6 +24,11 @@ natively on Windows, macOS and Linux and handles tiles of tens of millions of po
 - **Sections.** Draw a cut in 3D or Plan, set its width, rotate it 90°, slide it, or drag it into place.
 - **Reference lines.** Measure in the profile, with snapping to points.
 - **Identify.** Click a point to see all of its attributes.
+- **Oblique viewer.** Press O to open a web viewer of oblique photos at the spot under the mouse,
+  at the zoom of the current view and facing the way the 3D camera looks. The link is a template
+  (View menu) with `{lat}`, `{lon}`, `{zoom}` and `{look}`.
+- **Open by dropping.** Drag a .las or .laz file onto the window to open it; unsaved edits are
+  never discarded without asking.
 - **Imagery underlay.** Supported sources are ArcGIS REST, WMS, XYZ/WMTS tiles, and GeoTIFF:
   - **GeoTIFF:** either a local file or a Cloud-Optimized GeoTIFF **streamed from a URL** with
     HTTP range requests, so only the parts you view are downloaded.

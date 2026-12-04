@@ -6,7 +6,7 @@ use pointsmith_core::{FLAG_KEY_POINT, FLAG_OVERLAP, FLAG_SYNTHETIC, FLAG_WITHHEL
 use crate::camera::InputMode;
 use crate::{Action, App, Layout, Requests, Tool, View, WidthMode};
 
-const ACCENT: Color32 = Color32::from_rgb(90, 190, 255);
+pub(crate) const ACCENT: Color32 = Color32::from_rgb(90, 190, 255);
 const AMBER: Color32 = Color32::from_rgb(255, 200, 80);
 
 /// The tools offered in each view, in rail order.
@@ -247,7 +247,7 @@ impl App {
                     ui.separator();
                     ui.label("Oblique viewer link (O)");
                     ui.add(egui::TextEdit::singleline(&mut self.oblique_url).desired_width(360.0))
-                        .on_hover_text("Opened in the browser by O. {lat} and {lon} are replaced with the spot under the mouse, and {zoom} with the web-map zoom level that matches the current view.");
+                        .on_hover_text("Opened in the browser by O. {lat} and {lon} are replaced with the spot under the mouse (pin= opens the oblique photo there), {look} with the compass direction the 3D camera faces, and {zoom} with the web-map zoom level that matches the current view.");
                     if self.oblique_url != crate::oblique::DEFAULT_URL && ui.small_button("Reset to default").clicked() {
                         self.oblique_url = crate::oblique::DEFAULT_URL.to_string();
                     }
@@ -1106,7 +1106,7 @@ impl App {
             ctx.copy_text(text);
         }
         if oblique {
-            self.open_oblique(ctx, self.spot_in_active_view(spot));
+            self.open_oblique(self.spot_in_active_view(spot));
         }
         if !open {
             self.identified = None;
@@ -1144,6 +1144,7 @@ impl App {
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
                 ("Delete", "Profile: clear the lines (Classify, Measure) or close it (Navigate, Identify)"),
                 ("F1 or ?", "This window"),
+                ("Drop a file", "Drag a .las or .laz file onto the window to open it (asks first if there are unsaved edits)"),
                 ("Ctrl+Z", "Undo the last reclassification"),
                 ("Ctrl+S", "Save"),
                 ("Shift or Space + drag", "Pan (any tool)"),

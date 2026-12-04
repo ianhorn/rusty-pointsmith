@@ -1,6 +1,7 @@
 //! Open an external oblique-imagery viewer (a web page) at the spot being looked at.
 //!
-//! The link is a template with `{lat}`, `{lon}` and `{zoom}` placeholders. Lat/lon
+//! The link is a template with `{lat}`, `{lon}`, `{zoom}` and `{look}` placeholders
+//! (`{look}`: north, east, south or west, whichever the 3D camera faces most). Lat/lon
 //! are in the point cloud's own datum (NAD83 for Kentucky, within about a metre of
 //! WGS84). `{zoom}` is the web-map zoom level whose scale matches the view the
 //! spot was picked in, so the viewer opens showing about the same area.
@@ -9,11 +10,24 @@ use eframe::egui;
 
 use crate::{App, View};
 
-/// The link used until the user sets their own (View menu).
-pub const DEFAULT_URL: &str = "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}";
+/// The link used until the user sets their own (View menu). `pin` makes the
+/// viewer drop a pin there and open the oblique photo of it; with `ll` alone it
+/// only shows the map.
+/// `look` picks which way the photo faces.
+pub const DEFAULT_URL: &str = "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}&pin={lat}%2C{lon}&look={look}";
 
-/// The first default, with a fixed zoom; saved settings holding it are upgraded.
-pub const OLD_DEFAULT_URL: &str = "https://kygis.xyz/viewer/?zoom=17.5&ll={lat}%2C{lon}";
+/// Earlier defaults; saved settings holding one are upgraded to `DEFAULT_URL`.
+pub const OLD_DEFAULT_URLS: [&str; 3] = [
+    "https://kygis.xyz/viewer/?zoom=17.5&ll={lat}%2C{lon}",
+    "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}",
+    "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}&pin={lat}%2C{lon}",
+];
+
+/// The compass direction (north, east, south or west) nearest to `azimuth_deg`
+/// (degrees clockwise from north): oblique photos are taken looking one of those ways.
+pub fn compass(azimuth_deg: f32) -> &'static str {
+    ["north", "east", "south", "west"][(azimuth_deg.rem_euclid(360.0) / 90.0).round() as usize % 4]
+}
 
 /// Used for `{zoom}` when the view's scale isn't known.
 const FALLBACK_ZOOM: f64 = 17.5;
@@ -21,12 +35,13 @@ const FALLBACK_ZOOM: f64 = 17.5;
 /// Half the 3D camera's vertical field of view (it is 45 degrees).
 const HALF_FOV_3D: f32 = 22.5 * std::f32::consts::PI / 180.0;
 
-/// Fill `{lat}`, `{lon}` (six decimals, about 10 cm) and `{zoom}` (one decimal).
-pub fn link(template: &str, lat: f64, lon: f64, zoom: f64) -> String {
+/// Fill `{lat}`, `{lon}` (six decimals, about 10 cm), `{zoom}` (one decimal) and `{look}`.
+pub fn link(template: &str, lat: f64, lon: f64, zoom: f64, look: &str) -> String {
     template
         .replace("{lat}", &format!("{lat:.6}"))
         .replace("{lon}", &format!("{lon:.6}"))
         .replace("{zoom}", &format!("{zoom:.1}"))
+        .replace("{look}", look)
 }
 
 /// The web-map zoom level (256-pixel tiles, as in Leaflet and Google Maps) at
@@ -43,6 +58,7 @@ pub fn web_zoom(metres_per_px: f64, lat: f64) -> f64 {
 pub(crate) struct Spot {
     pub xy: [f32; 2],
     pub units_per_px: Option<f32>,
+    pub view: View,
 }
 
 impl App {
@@ -73,7 +89,7 @@ impl App {
                 self.along_cut(p.cam.screen_to_world(pos, rect)[0])?
             }
         };
-        Some(Spot { xy, units_per_px: self.units_per_px(view, rect.height()) })
+        Some(Spot { xy, units_per_px: self.units_per_px(view, rect.height()), view })
     }
 
     /// The middle of the active view, used when the mouse isn't over a pane.
@@ -89,7 +105,7 @@ impl App {
     /// `xy` with the scale of the active view as last drawn.
     pub(crate) fn spot_in_active_view(&self, xy: [f32; 2]) -> Spot {
         let h = self.pane_heights[crate::view_slot(self.view)];
-        Spot { xy, units_per_px: self.units_per_px(self.view, h) }
+        Spot { xy, units_per_px: self.units_per_px(self.view, h), view: self.view }
     }
 
     /// The map position `s` along the profile's cut (clamped to the cut).
@@ -101,7 +117,7 @@ impl App {
     }
 
     /// Open the viewer at `spot` in the web browser.
-    pub(crate) fn open_oblique(&mut self, ctx: &egui::Context, spot: Spot) {
+    pub(crate) fn open_oblique(&mut self, spot: Spot) {
         let Some(cloud) = &self.cloud else { return };
         let Some(proj) = self.imagery.projection() else {
             self.status = "Can't open the oblique viewer: the file's coordinate system is unknown".into();
@@ -112,10 +128,51 @@ impl App {
         let zoom = spot
             .units_per_px
             .map_or(FALLBACK_ZOOM, |u| web_zoom(u as f64 * proj.unit_metres(), lat));
-        let url = link(&self.oblique_url, lat, lon, zoom);
-        ctx.open_url(egui::OpenUrl::new_tab(&url));
-        self.status = format!("Opened the oblique viewer at {lat:.6}, {lon:.6}, zoom {zoom:.1}");
+        // The photo faces the way the 3D camera looks (forward is (-sin yaw, cos yaw),
+        // so its azimuth is -yaw); the Plan view is north-up.
+        let look = match spot.view {
+            View::Plan => "north",
+            View::Scene | View::Profile => compass(-self.camera.yaw.to_degrees()),
+        };
+        let url = link(&self.oblique_url, lat, lon, zoom, look);
+        if std::env::var("LIDAR_OBLIQUE_DRY").is_ok() {
+            self.status = format!("(dry run) {url}");
+            return;
+        }
+        self.status = match open_in_browser(&url) {
+            Ok(()) => format!("Opened the oblique viewer at {lat:.6}, {lon:.6}, zoom {zoom:.1}"),
+            Err(e) => format!("Could not open the browser ({e}). Link: {url}"),
+        };
     }
+}
+
+/// Open `url` in the default browser.
+///
+/// On Windows this hands the link to the shell, like clicking it in a document.
+/// (The `webbrowser` crate, which egui uses too, instead reads the browser's
+/// command line from the registry; for browsers installed as Store apps, such as
+/// DuckDuckGo, that command has no place for the link, so the browser opened blank.)
+#[cfg(windows)]
+fn open_in_browser(url: &str) -> std::io::Result<()> {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, file) = (wide("open"), wide(url));
+    // SAFETY: both strings are NUL-terminated and outlive the call.
+    let r = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+    };
+    // Values above 32 mean success; smaller ones are error codes.
+    if r as isize > 32 {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!("Windows error {}", r as isize)))
+    }
+}
+
+#[cfg(not(windows))]
+fn open_in_browser(url: &str) -> std::io::Result<()> {
+    webbrowser::open(url)
 }
 
 #[cfg(test)]
@@ -125,9 +182,20 @@ mod tests {
     #[test]
     fn fills_the_template() {
         assert_eq!(
-            link(DEFAULT_URL, 38.1133571, -84.5821394, 17.54),
-            "https://kygis.xyz/viewer/?zoom=17.5&ll=38.113357%2C-84.582139"
+            link(DEFAULT_URL, 38.1133571, -84.5821394, 17.54, "east"),
+            "https://kygis.xyz/viewer/?zoom=17.5&ll=38.113357%2C-84.582139&pin=38.113357%2C-84.582139&look=east"
         );
+    }
+
+    #[test]
+    fn nearest_compass_direction() {
+        assert_eq!(compass(0.0), "north");
+        assert_eq!(compass(44.0), "north");
+        assert_eq!(compass(46.0), "east");
+        assert_eq!(compass(180.0), "south");
+        assert_eq!(compass(-90.0), "west");
+        assert_eq!(compass(350.0), "north");
+        assert_eq!(compass(-460.0), "west"); // = 260
     }
 
     #[test]

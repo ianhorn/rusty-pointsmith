@@ -2649,6 +2649,8 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "webbrowser",
+ "windows-sys 0.61.2",
  "winresource",
 ]
 

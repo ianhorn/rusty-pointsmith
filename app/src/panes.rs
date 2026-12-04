@@ -867,7 +867,7 @@ impl App {
             if let Some(pos) = response.hover_pos() {
                 self.oblique_key = false;
                 if let Some(spot) = self.oblique_spot_at(view, pos, rect) {
-                    self.open_oblique(ui.ctx(), spot);
+                    self.open_oblique(spot);
                 }
             }
         }

@@ -7,6 +7,7 @@ mod panes;
 mod image_renderer;
 mod imagery_ui;
 mod oblique;
+mod open_file;
 mod renderer;
 mod selection;
 mod shapes;
@@ -225,6 +226,10 @@ struct App {
     /// Height of each view's pane (3D, Plan, Profile) when last drawn, for its scale.
     pane_heights: [f32; 3],
     profile_crop_sig: u64,
+    /// A tile waiting for "discard unsaved edits?" to be answered.
+    pending_open: Option<String>,
+    /// A tile to open this frame (confirmed, or nothing to lose).
+    open_now: Option<String>,
     /// Bottom-right corner of the layers icon, where the Layers window opens.
     layers_anchor: egui::Pos2,
     identified: Option<Identified>,
@@ -333,6 +338,8 @@ impl App {
             oblique_key: false,
             pane_heights: [0.0; 3],
             profile_crop_sig: 0,
+            pending_open: None,
+            open_now: None,
             layers_anchor: egui::Pos2::ZERO,
             identified: None,
             width_mode: WidthMode::Click,
@@ -988,6 +995,16 @@ impl eframe::App for App {
                 self.to = 17;
             }
         }
+        // Developer hook: press O (with LIDAR_OBLIQUE_DRY the link is shown, not opened).
+        if self.dev_frames == 60 && std::env::var("LIDAR_DEMO_OBLIQUE").is_ok() {
+            self.oblique_key = true;
+        }
+        // Developer hook: ask to open another tile, as a drop or File > Open would.
+        if self.dev_frames == 60 {
+            if let Ok(p) = std::env::var("LIDAR_DEMO_OPEN") {
+                self.request_open(p);
+            }
+        }
         if self.dev_frames == 40 && std::env::var("LIDAR_DEMO_CLASSIFY").is_ok() {
             req.action = Some(Action::ApplySelection);
         }
@@ -1070,6 +1087,8 @@ impl eframe::App for App {
         self.points_window(ui.ctx());
         self.layers_window(ui.ctx());
         self.identify_window(ui.ctx());
+        self.handle_dropped_files(ui.ctx());
+        self.confirm_open_window(ui.ctx());
 
         // The central area: one view filling it, or the map view beside the profile.
         egui::CentralPanel::default().show(ui, |ui| {
@@ -1120,7 +1139,7 @@ impl eframe::App for App {
             // O with the mouse outside the panes: the middle of the active view.
             if std::mem::take(&mut self.oblique_key) {
                 if let Some(spot) = self.oblique_view_center() {
-                    self.open_oblique(ui.ctx(), spot);
+                    self.open_oblique(spot);
                 }
             }
             // Imagery: finish downloads, upload textures, refetch in View mode.
@@ -1151,9 +1170,12 @@ impl eframe::App for App {
             self.save_as();
         }
         if req.open {
-            if let (Some(path), Some(state)) = (pick_las(), &state) {
-                self.open(state, &path);
+            if let Some(path) = pick_las() {
+                self.request_open(path);
             }
+        }
+        if let (Some(path), Some(state)) = (self.open_now.take(), &state) {
+            self.open(state, &path);
         }
         if let Some(state) = &state {
             // The area box changed: the profile hides points outside it.
@@ -1326,8 +1348,8 @@ fn app_icon() -> Option<egui::IconData> {
 /// fixed-size window instead (for testing).
 fn dev_viewport() -> egui::ViewportBuilder {
     let base = match app_icon() {
-        Some(icon) => egui::ViewportBuilder::default().with_icon(std::sync::Arc::new(icon)),
-        None => egui::ViewportBuilder::default(),
+        Some(icon) => egui::ViewportBuilder::default().with_icon(std::sync::Arc::new(icon)).with_drag_and_drop(true),
+        None => egui::ViewportBuilder::default().with_drag_and_drop(true),
     };
     let size = std::env::var("LIDAR_WINDOW").ok().and_then(|v| {
         let (w, h) = v.split_once('x')?;
