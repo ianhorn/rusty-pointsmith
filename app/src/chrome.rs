@@ -856,13 +856,10 @@ impl App {
         });
     }
 
-    /// A small stacked-layers icon in the top right corner of a map pane; opens the Layers window.
+    /// A small stacked-layers icon in the top left corner of a map pane; opens the Layers window.
     pub fn layers_icon(&mut self, ui: &mut egui::Ui, pane: egui::Rect) {
-        let rect = egui::Rect::from_min_size(
-            egui::pos2(pane.max.x - 44.0, pane.min.y + 10.0),
-            egui::vec2(34.0, 34.0),
-        );
-        self.layers_anchor = egui::pos2(rect.max.x, rect.max.y + 6.0);
+        let rect = egui::Rect::from_min_size(pane.min + egui::vec2(10.0, 10.0), egui::vec2(34.0, 34.0));
+        self.layers_anchor = egui::pos2(rect.min.x, rect.max.y + 6.0);
         let resp = ui
             .interact(rect, ui.scope_id().with("layers_icon"), egui::Sense::click())
             .on_hover_text("Layers: turn points and imagery on and off (L)");
@@ -906,11 +903,11 @@ impl App {
         let mut open = self.layers_open;
         let has_image = self.imagery.loaded.is_some();
         let anchor = if self.layers_anchor == egui::Pos2::ZERO {
-            ctx.content_rect().right_top() + egui::vec2(-10.0, 54.0)
+            ctx.content_rect().left_top() + egui::vec2(10.0, 54.0)
         } else {
             self.layers_anchor
         };
-        egui::Window::new("Layers").open(&mut open).pivot(egui::Align2::RIGHT_TOP).fixed_pos(anchor).resizable(false).show(ctx, |ui| {
+        egui::Window::new("Layers").open(&mut open).pivot(egui::Align2::LEFT_TOP).fixed_pos(anchor).resizable(false).show(ctx, |ui| {
             ui.checkbox(&mut self.imagery.show_points, "Points")
                 .on_hover_text("Plan and 3D views");
             ui.add_enabled_ui(has_image, |ui| {

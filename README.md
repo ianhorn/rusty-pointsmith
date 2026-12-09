@@ -1,5 +1,7 @@
 # Rusty Pointsmith
 
+[![Downloads](https://img.shields.io/github/downloads/ianhorn/rusty-pointsmith/total.svg)](https://github.com/ianhorn/rusty-pointsmith/releases)
+
 A fast desktop editor for **cleaning up lidar point classifications** in large LAS/LAZ tiles.
 It's built for the work that comes after automatic classification: fix the buildings, vegetation,
 wires, vehicles and other classes that a classifier got wrong, then save the edits back into the file.
