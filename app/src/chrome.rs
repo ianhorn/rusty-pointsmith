@@ -233,6 +233,15 @@ impl App {
                         req.save_as = true;
                         ui.close();
                     }
+                    ui.separator();
+                    if ui
+                        .add_enabled(self.cloud.is_some(), egui::Button::new("Export surface..."))
+                        .on_hover_text("DEM, DSM or height above ground, as a Cloud-Optimized GeoTIFF or other format")
+                        .clicked()
+                    {
+                        self.open_export();
+                        ui.close();
+                    }
                 });
                 ui.menu_button("View", |ui| {
                     self.point_size_control(ui);
@@ -257,6 +266,14 @@ impl App {
                         self.show_help = true;
                         ui.close();
                     }
+                    ui.separator();
+                    if ui.button("Check for updates...").clicked() {
+                        self.check_for_updates(ui.ctx(), true);
+                        ui.close();
+                    }
+                    ui.checkbox(&mut self.check_updates, "Check for updates at startup")
+                        .on_hover_text("Asks GitHub for the latest release. Nothing is downloaded or installed.");
+                    ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
                 });
                 ui.separator();
                 // View tabs (keys 1, 2, 3) and the layout switch (T).
@@ -278,6 +295,13 @@ impl App {
                     .on_hover_text("The map view beside the profile, linked (T)");
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // Rightmost, when the startup check found a newer release.
+                    let newer = self.update.newer.as_ref().map(|r| format!("Update to {}", r.version));
+                    if let Some(label) = newer
+                        && ui.button(RichText::new(label).color(ACCENT)).on_hover_text("A newer version is available").clicked()
+                    {
+                        self.show_newer_release();
+                    }
                     let save_label = if unsaved > 0 { format!("Save ({unsaved})") } else { "Save".to_string() };
                     let text = if unsaved > 0 { RichText::new(save_label).color(AMBER) } else { RichText::new(save_label) };
                     if ui

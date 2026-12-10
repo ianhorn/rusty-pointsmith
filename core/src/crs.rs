@@ -4,7 +4,19 @@
 /// top-level `AUTHORITY`, or WKT2 `PROJCRS` with a top-level `ID`). Codes
 /// belonging to nested items (datum, ellipsoid, units) are ignored.
 pub fn epsg_from_wkt(wkt: &str) -> Option<u32> {
-    for (opener, tag) in [("PROJCS[", "AUTHORITY[\"EPSG\","), ("PROJCRS[", "ID[\"EPSG\",")] {
+    top_level_code(wkt, [("PROJCS[", "AUTHORITY[\"EPSG\","), ("PROJCRS[", "ID[\"EPSG\",")])
+}
+
+/// The EPSG code of the height system in a WKT string (WKT1 `VERT_CS` or WKT2
+/// `VERTCRS`), as found in compound coordinate systems.
+pub fn vertical_epsg_from_wkt(wkt: &str) -> Option<u32> {
+    top_level_code(wkt, [("VERT_CS[", "AUTHORITY[\"EPSG\","), ("VERTCRS[", "ID[\"EPSG\",")])
+}
+
+/// The `EPSG` code given directly by the first of these elements present (not by
+/// anything nested in it).
+fn top_level_code(wkt: &str, elements: [(&str, &str); 2]) -> Option<u32> {
+    for (opener, tag) in elements {
         let Some(start) = wkt.find(opener) else { continue };
         let bytes = wkt.as_bytes();
         let mut depth = 0i32;
@@ -57,6 +69,8 @@ mod tests {
     fn compound_crs_uses_the_projected_part() {
         let wkt = r#"COMPD_CS["NAD83(2011) / Kentucky Single Zone (ftUS) + NAVD88",PROJCS["NAD83(2011) / Kentucky Single Zone (ftUS)",GEOGCS["NAD83(2011)",AUTHORITY["EPSG","6318"]],UNIT["US survey foot",0.3048,AUTHORITY["EPSG","9003"]],AUTHORITY["EPSG","6473"]],VERT_CS["NAVD88",AUTHORITY["EPSG","6360"]],AUTHORITY["EPSG","6473+6360"]]"#;
         assert_eq!(epsg_from_wkt(wkt), Some(6473));
+        assert_eq!(vertical_epsg_from_wkt(wkt), Some(6360));
+        assert_eq!(vertical_epsg_from_wkt(r#"PROJCS["p",AUTHORITY["EPSG","3089"]]"#), None);
     }
 
     #[test]

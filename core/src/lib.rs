@@ -2,9 +2,11 @@
 
 pub mod classes;
 pub mod crs;
+pub mod export;
 pub mod identify;
 pub mod save;
 pub mod section;
+pub mod surface;
 pub use classes::ClassTable;
 pub use identify::PointInfo;
 pub use section::{ProfileData, Section, Side};

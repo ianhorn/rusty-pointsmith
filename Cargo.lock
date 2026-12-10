@@ -758,6 +758,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
+name = "delaunator"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3e1ee323c1275374f7e612d3724d12707079fb6a2117349fe144def656f5a880"
+dependencies = [
+ "robust",
+]
+
+[[package]]
 name = "dispatch"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2639,7 +2648,7 @@ dependencies = [
 
 [[package]]
 name = "pointsmith"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "bytemuck",
  "eframe",
@@ -2649,6 +2658,7 @@ dependencies = [
  "rfd",
  "serde",
  "serde_json",
+ "ureq",
  "webbrowser",
  "windows-sys 0.61.2",
  "winresource",
@@ -2656,16 +2666,19 @@ dependencies = [
 
 [[package]]
 name = "pointsmith-core"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
+ "delaunator",
+ "flate2",
  "las",
  "memmap2",
  "thiserror 2.0.21",
+ "tiff",
 ]
 
 [[package]]
 name = "pointsmith-imagery"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "image",
  "thiserror 2.0.21",
@@ -2931,6 +2944,12 @@ dependencies = [
  "untrusted",
  "windows-sys 0.52.0",
 ]
+
+[[package]]
+name = "robust"
+version = "1.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4e27ee8bb91ca0adcf0ecb116293afa12d393f9c2b9b9cd54d33e8078fe19839"
 
 [[package]]
 name = "ron"

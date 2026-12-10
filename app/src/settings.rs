@@ -74,6 +74,7 @@ pub struct Settings {
     split: bool,
     split_ratio: f32,
     oblique_url: String,
+    check_updates: bool,
     imagery: ImagerySettings,
 }
 
@@ -89,6 +90,7 @@ impl Default for Settings {
             split: false,
             split_ratio: 0.5,
             oblique_url: crate::oblique::DEFAULT_URL.to_string(),
+            check_updates: true,
             imagery: ImagerySettings::default(),
         }
     }
@@ -121,6 +123,7 @@ impl Settings {
             split: app.layout == Layout::Split,
             split_ratio: app.split_ratio,
             oblique_url: app.oblique_url.clone(),
+            check_updates: app.check_updates,
             imagery: ImagerySettings {
                 open: i.open,
                 wms: i.kind == SourceKind::Wms,
@@ -161,6 +164,7 @@ impl Settings {
         app.to = self.to_class;
         app.layout = if self.split { Layout::Split } else { Layout::Single };
         app.split_ratio = self.split_ratio.clamp(0.2, 0.8);
+        app.check_updates = self.check_updates;
         // An empty link, or an earlier default, becomes the current default.
         let url = self.oblique_url.trim();
         app.oblique_url = if url.is_empty() || crate::oblique::OLD_DEFAULT_URLS.contains(&url) {

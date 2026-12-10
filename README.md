@@ -29,6 +29,8 @@ natively on Windows, macOS and Linux and handles tiles of tens of millions of po
 - **Oblique viewer.** Press O to open a web viewer of oblique photos at the spot under the mouse,
   at the zoom of the current view and facing the way the 3D camera looks. The link is a template
   (View menu) with `{lat}`, `{lon}`, `{zoom}` and `{look}`.
+- **Updates.** At startup the app asks GitHub whether there is a newer release, and shows a button
+  if so. **Help > Check for updates** does it on demand; the startup check can be turned off there.
 - **Open by dropping.** Drag a .las or .laz file onto the window to open it; unsaved edits are
   never discarded without asking.
 - **Imagery underlay.** Supported sources are ArcGIS REST, WMS, XYZ/WMTS tiles, and GeoTIFF:
@@ -39,6 +41,9 @@ natively on Windows, macOS and Linux and handles tiles of tens of millions of po
   - **Display:** drawn under or over the points in Plan, or in 3D as a flat plane or draped on
     the ground.
   - **Cache:** a per-project folder keeps downloaded imagery.
+- **Surface export** (File menu). Bare earth (DEM), surface model (DSM), chosen classes or height
+  above ground, for the whole tile or the area box, as a Cloud-Optimized GeoTIFF, ESRI ASCII grid,
+  XYZ text, LandXML TIN or OBJ mesh.
 - **Saving.**
   - **LAS:** edits are saved in place by patching only the changed class bytes.
   - **LAZ:** the file is rewritten.

@@ -153,7 +153,7 @@ impl App {
 /// command line from the registry; for browsers installed as Store apps, such as
 /// DuckDuckGo, that command has no place for the link, so the browser opened blank.)
 #[cfg(windows)]
-fn open_in_browser(url: &str) -> std::io::Result<()> {
+pub(crate) fn open_in_browser(url: &str) -> std::io::Result<()> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
     use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
@@ -171,7 +171,7 @@ fn open_in_browser(url: &str) -> std::io::Result<()> {
 }
 
 #[cfg(not(windows))]
-fn open_in_browser(url: &str) -> std::io::Result<()> {
+pub(crate) fn open_in_browser(url: &str) -> std::io::Result<()> {
     webbrowser::open(url)
 }
 

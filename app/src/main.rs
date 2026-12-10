@@ -2,12 +2,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod camera;
+mod export_ui;
 mod chrome;
 mod panes;
 mod image_renderer;
 mod imagery_ui;
 mod oblique;
 mod open_file;
+mod update;
 mod renderer;
 mod selection;
 mod shapes;
@@ -202,6 +204,10 @@ struct App {
     split_ratio: f32,
     points_open: bool,
     layers_open: bool,
+    /// Look for a newer release at startup.
+    export: export_ui::ExportState,
+    check_updates: bool,
+    update: update::UpdateState,
     /// How the Classify tool picks points in the 3D and Plan views.
     shape: shapes::Shape,
     /// Radius of the brush, stamp and circle cursor, in screen pixels.
@@ -324,6 +330,9 @@ impl App {
             split_ratio: 0.5,
             points_open: false,
             layers_open: false,
+            export: Default::default(),
+            check_updates: true,
+            update: Default::default(),
             shape: shapes::Shape::Outline,
             brush_px: 24.0,
             auto_apply: true,
@@ -999,6 +1008,12 @@ impl eframe::App for App {
         if self.dev_frames == 60 && std::env::var("LIDAR_DEMO_OBLIQUE").is_ok() {
             self.oblique_key = true;
         }
+        // Developer hook: export a surface to this file.
+        if self.dev_frames == 60
+            && let Ok(p) = std::env::var("LIDAR_DEMO_EXPORT")
+        {
+            self.demo_export(ui.ctx(), p.into());
+        }
         // Developer hook: ask to open another tile, as a drop or File > Open would.
         if self.dev_frames == 60 {
             if let Ok(p) = std::env::var("LIDAR_DEMO_OPEN") {
@@ -1089,6 +1104,8 @@ impl eframe::App for App {
         self.identify_window(ui.ctx());
         self.handle_dropped_files(ui.ctx());
         self.confirm_open_window(ui.ctx());
+        self.export_window(ui.ctx());
+        self.update_checks(ui.ctx());
 
         // The central area: one view filling it, or the map view beside the profile.
         egui::CentralPanel::default().show(ui, |ui| {
