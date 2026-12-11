@@ -46,6 +46,7 @@ impl App {
         };
         let mut imagery_view: Option<(Extent, [f32; 2])> = None;
         let visible = self.imagery.visible_mask();
+        let use_rgb = self.use_rgb();
         let ref_mode = tool == Tool::Measure;
         let mut identify_request: Option<usize> = None;
         self.pane_heights[crate::view_slot(view)] = rect.height();
@@ -92,7 +93,7 @@ impl App {
                     if self.imagery.show_points {
                         painter.add(eframe::egui_wgpu::Callback::new_paint_callback(
                             rect,
-                            PointCallback { mvp, layer: Layer::Scene, point_size: self.point_size, viewport: [rect.width(), rect.height()], slot, visible, exclude: self.exclude_flags as u32, crop: self.crop_uniform() },
+                            PointCallback { mvp, layer: Layer::Scene, point_size: self.point_size, viewport: [rect.width(), rect.height()], slot, visible, exclude: self.exclude_flags as u32, crop: self.crop_uniform(), use_rgb, edl: self.edl_params() },
                         ));
                     }
 
@@ -572,7 +573,7 @@ impl App {
                     if self.imagery.show_points {
                         painter.add(eframe::egui_wgpu::Callback::new_paint_callback(
                             rect,
-                            PointCallback { mvp, layer: Layer::Scene, point_size: self.point_size, viewport: [rect.width(), rect.height()], slot, visible, exclude: self.exclude_flags as u32, crop: self.crop_uniform() },
+                            PointCallback { mvp, layer: Layer::Scene, point_size: self.point_size, viewport: [rect.width(), rect.height()], slot, visible, exclude: self.exclude_flags as u32, crop: self.crop_uniform(), use_rgb, edl: None },
                         ));
                     }
                     if show_image && self.imagery.on_top {
@@ -779,7 +780,7 @@ impl App {
                         let mvp = p.cam.view_proj(aspect);
                         painter.add(eframe::egui_wgpu::Callback::new_paint_callback(
                             rect,
-                            PointCallback { mvp, layer: Layer::Profile, point_size: self.point_size, viewport: [rect.width(), rect.height()], slot, visible, exclude: self.exclude_flags as u32 | if self.crop.as_ref().is_some_and(|c| c.on) { crate::OUTSIDE_BOX } else { 0 }, crop: CropUniform::none() },
+                            PointCallback { mvp, layer: Layer::Profile, point_size: self.point_size, viewport: [rect.width(), rect.height()], slot, visible, exclude: self.exclude_flags as u32 | if self.crop.as_ref().is_some_and(|c| c.on) { crate::OUTSIDE_BOX } else { 0 }, crop: CropUniform::none(), use_rgb, edl: None },
                         ));
                         let pts: Vec<egui::Pos2> =
                             p.poly.iter().map(|&w| p.cam.world_to_screen(w, rect)).collect();

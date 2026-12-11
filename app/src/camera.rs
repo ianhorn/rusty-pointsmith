@@ -191,6 +191,11 @@ impl OrbitCamera {
     }
 
     /// Column-major view-projection matrix (wgpu clip space, depth 0..1).
+    /// The near and far clip distances of the 3D view.
+    pub fn near_far(&self) -> (f32, f32) {
+        (self.distance * 0.01, self.distance * 100.0)
+    }
+
     pub fn view_proj(&self, aspect: f32) -> [[f32; 4]; 4] {
         let dir = self.eye_dir();
         let eye: [f32; 3] = std::array::from_fn(|i| self.target[i] + dir[i] * self.distance);
@@ -204,7 +209,7 @@ impl OrbitCamera {
             [-dot(s, eye), -dot(u, eye), dot(f, eye), 1.0],
         ];
         let fovy = 45f32.to_radians();
-        let (near, far) = (self.distance * 0.01, self.distance * 100.0);
+        let (near, far) = self.near_far();
         let t = 1.0 / (fovy * 0.5).tan();
         let proj = [
             [t / aspect, 0.0, 0.0, 0.0],
