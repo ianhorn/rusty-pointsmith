@@ -271,6 +271,25 @@ struct App {
     class_counts: Vec<(u8, usize)>,
 }
 
+/// Keep the per-class point counts (sorted by class) in step with an edit, given each moved
+/// point's `(from, to)` class. A class that empties is dropped from the list unless its
+/// points are hidden, so a hidden class can still be switched back on.
+fn move_counts(counts: &mut Vec<(u8, usize)>, moves: impl Iterator<Item = (u8, u8)>, hidden: &[bool; 256]) {
+    let mut n = [0i64; 256];
+    for &(c, k) in counts.iter() {
+        n[c as usize] = k as i64;
+    }
+    let listed: Vec<u8> = counts.iter().map(|&(c, _)| c).collect();
+    for (from, to) in moves {
+        n[from as usize] -= 1;
+        n[to as usize] += 1;
+    }
+    *counts = (0u8..=255)
+        .filter(|&c| n[c as usize] > 0 || (hidden[c as usize] && listed.contains(&c)))
+        .map(|c| (c, n[c as usize].max(0) as usize))
+        .collect();
+}
+
 fn with_renderer<R>(state: &RenderState, f: impl FnOnce(&mut PointRenderer) -> R) -> R {
     let mut r = state.renderer.write();
     f(r.callback_resources.get_mut().unwrap())
@@ -938,6 +957,7 @@ impl App {
             self.classes.name(self.to)
         );
         let indices = rec.indices.clone();
+        move_counts(&mut self.class_counts, rec.old.iter().map(|&c| (c, rec.new)), &self.imagery.hidden);
         self.undo.push(rec);
         self.recolor(state, &indices);
     }
@@ -978,6 +998,7 @@ impl App {
     fn undo(&mut self, state: &RenderState) {
         let (Some(cloud), Some(rec)) = (self.cloud.as_mut(), self.undo.pop()) else { return };
         cloud.undo(&rec);
+        move_counts(&mut self.class_counts, rec.old.iter().map(|&c| (rec.new, c)), &self.imagery.hidden);
         self.status = format!("Undid reclassification of {} points", rec.indices.len());
         self.sel_key = None;
         self.recolor(state, &rec.indices);
@@ -1412,5 +1433,33 @@ pub(crate) fn view_slot(view: View) -> usize {
         View::Scene => 0,
         View::Plan => 1,
         View::Profile => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::move_counts;
+
+    #[test]
+    fn counts_follow_an_edit_and_its_undo() {
+        let none = [false; 256];
+        let mut counts = vec![(1u8, 10usize), (2, 20)];
+        // Three class 1 points and one class 2 point become class 7 (noise).
+        let moves = [(1u8, 7u8), (1, 7), (1, 7), (2, 7)];
+        move_counts(&mut counts, moves.iter().copied(), &none);
+        assert_eq!(counts, vec![(1, 7), (2, 19), (7, 4)]);
+        // Undo moves them back; class 7 empties and leaves the list.
+        let back = [(7u8, 1u8), (7, 1), (7, 1), (7, 2)];
+        move_counts(&mut counts, back.iter().copied(), &none);
+        assert_eq!(counts, vec![(1, 10), (2, 20)]);
+    }
+
+    #[test]
+    fn an_emptied_hidden_class_stays_listed() {
+        let mut hidden = [false; 256];
+        hidden[1] = true;
+        let mut counts = vec![(1u8, 2usize), (2, 5)];
+        move_counts(&mut counts, [(1u8, 2u8), (1, 2)].into_iter(), &hidden);
+        assert_eq!(counts, vec![(1, 0), (2, 7)]);
     }
 }
