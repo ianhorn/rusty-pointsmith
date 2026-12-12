@@ -43,6 +43,11 @@ binaries-dir = "../target/release"
 out-dir = "../target/packages"
 icons = ["icons/icon.ico", "icons/32x32.png", "icons/128x128.png", "icons/256x256.png", "icons/512x512.png"]
 
+[package.metadata.packager.macos]
+# Ad-hoc signature (no Apple account). Without any signature, Apple Silicon Macs report a
+# downloaded copy as "damaged". It is not notarized, so users still approve it once.
+signing-identity = "-"
+
 [package.metadata.packager.nsis]
 # Per-user install: no administrator rights needed.
 installer-mode = "currentUser"

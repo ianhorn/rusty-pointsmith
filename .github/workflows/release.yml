@@ -79,6 +79,15 @@ jobs:
           # linuxdeploy is itself an AppImage; CI has no FUSE mount.
           APPIMAGE_EXTRACT_AND_RUN: "1"
         run: cargo packager --release --formats ${{ matrix.formats }}
+      - name: Check the Mac app is signed
+        # An unsigned app is reported as "damaged" on Apple Silicon.
+        if: runner.os == 'macOS'
+        run: |
+          mount="$RUNNER_TEMP/dmg"
+          hdiutil attach target/packages/*.dmg -nobrowse -readonly -mountpoint "$mount"
+          codesign --verify --deep --strict --verbose=2 "$mount/Rusty Pointsmith.app"
+          codesign --display --verbose=2 "$mount/Rusty Pointsmith.app"
+          hdiutil detach "$mount"
       - name: List installers
         shell: bash
         run: ls -la target/packages
