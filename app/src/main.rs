@@ -1522,7 +1522,7 @@ impl App {
         if self.dev_frames == wait {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
                 egui::ScreenshotCallback::new(move |img| {
-                    let [w, h] = img.size;
+                    let [w, h] = img.resolution();
                     let _ = image::save_buffer(
                         &path,
                         img.as_raw(),
