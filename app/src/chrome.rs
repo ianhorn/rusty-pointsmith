@@ -264,7 +264,7 @@ impl App {
         egui::Panel::top("top_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
-                    if ui.button("Open LAS / LAZ...").clicked() {
+                    if ui.button("Open LAS / LAZ / VPC...").clicked() {
                         req.open = true;
                         ui.close();
                     }
@@ -1357,6 +1357,14 @@ impl App {
         };
         let class = cloud.classes[index];
         let mut rows: Vec<(String, String)> = Vec::new();
+        if cloud.vpc_path().is_some()
+            && let Some((tile, _)) = cloud.locate(index)
+        {
+            let name = tile
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            rows.push(("Tile".into(), name));
+        }
         match &id.info {
             Ok(i) => {
                 rows.push(("X".into(), format!("{:.3}", i.x)));
@@ -1520,7 +1528,7 @@ impl App {
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
                 ("Delete", "Profile: clear the lines (Classify, Measure) or close it (Navigate, Identify)"),
                 ("F1 or ?", "This window"),
-                ("Drop a file", "Drag a .las or .laz file onto the window to open it (asks first if there are unsaved edits)"),
+                ("Drop a file", "Drag a .las, .laz or .vpc file onto the window to open it (asks first if there are unsaved edits)"),
                 ("Ctrl+Z", "Undo the last reclassification"),
                 ("Ctrl+S", "Save"),
                 ("Shift or Space + drag", "Pan (any tool)"),

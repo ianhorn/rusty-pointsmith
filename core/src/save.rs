@@ -71,7 +71,7 @@ impl SourceInfo {
         self.copc
     }
 
-    fn check_classes(&self, edits: &[(u32, u8)]) -> Result<(), Error> {
+    pub(crate) fn check_classes(&self, edits: &[(u32, u8)]) -> Result<(), Error> {
         if let Some(&(_, c)) = edits.iter().find(|(_, c)| *c > self.max_class()) {
             return Err(Error::Unsupported(format!(
                 "class {c} cannot be stored in this LAS point format (maximum {})",
