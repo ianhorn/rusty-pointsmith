@@ -6,6 +6,7 @@ mod chrome;
 mod export_ui;
 mod image_renderer;
 mod imagery_ui;
+mod keys;
 mod oblique;
 mod open_file;
 mod panes;
@@ -13,6 +14,7 @@ mod readout;
 mod renderer;
 mod selection;
 mod settings;
+mod settings_ui;
 mod shapes;
 mod update;
 
@@ -169,6 +171,16 @@ struct App {
     /// The active tool in the rail.
     tool: Tool,
     show_help: bool,
+    /// Color behind the points in every view.
+    background: [u8; 3],
+    keymap: keys::Keymap,
+    /// Class names and colors before the changes made in Settings.
+    base_classes: ClassTable,
+    class_edits: std::collections::BTreeMap<u8, settings::ClassEdit>,
+    /// Coordinate system chosen for the open file, and for files that have none.
+    crs_override: Option<u32>,
+    default_epsg: Option<u32>,
+    dialog: settings_ui::Dialog,
     /// Points with any of these flag bits are hidden in the plan and 3D views.
     exclude_flags: u8,
     /// Corners of the outline being drawn with the Classify tool (relative coordinates).
@@ -419,6 +431,13 @@ impl App {
             to: 6,
             undo: Vec::new(),
             classes: load_class_table(),
+            background: [BACKGROUND.r(), BACKGROUND.g(), BACKGROUND.b()],
+            keymap: Default::default(),
+            base_classes: load_class_table(),
+            class_edits: Default::default(),
+            crs_override: None,
+            default_epsg: None,
+            dialog: Default::default(),
             input: InputMode::Touchpad,
             point_size: 3.0,
             color_rgb: false,
@@ -463,6 +482,15 @@ impl App {
             app.layers_open = true;
             app.imagery.show_points =
                 std::env::var("LIDAR_SHOW_LAYERS").as_deref() != Ok("nopoints");
+        }
+        if let Ok(tab) = std::env::var("LIDAR_SETTINGS") {
+            app.dialog.open = true;
+            app.dialog.tab = match tab.as_str() {
+                "crs" => settings_ui::Tab::Coordinates,
+                "display" => settings_ui::Tab::Display,
+                "keys" => settings_ui::Tab::Keyboard,
+                _ => settings_ui::Tab::Classes,
+            };
         }
         if std::env::var("LIDAR_SHOW_HELP").is_ok() {
             app.show_help = true;
@@ -531,9 +559,12 @@ impl App {
                         *n += ((f >> bit) & 1) as usize;
                     }
                 }
+                self.crs_override = None;
                 self.imagery.on_cloud_loaded(&cloud);
                 self.cloud = Some(cloud);
                 self.lookups = Default::default();
+                // For a file without a coordinate system, the saved choice.
+                self.apply_crs();
                 self.section_line = None;
                 self.awaiting_width = false;
                 self.profile = None;
@@ -977,6 +1008,21 @@ impl App {
         self.refresh_profile(state);
     }
 
+    /// Redraw the points of a class, after its color changes.
+    fn recolor_class(&mut self, state: &RenderState, class: u8) {
+        let Some(cloud) = &self.cloud else { return };
+        let indices: Vec<u32> = (0..cloud.len() as u32)
+            .filter(|&i| cloud.classes[i as usize] == class)
+            .collect();
+        if indices.is_empty() {
+            return;
+        }
+        self.recolor(state, &indices);
+        if self.profile.is_some() {
+            self.recut_profile(state, true);
+        }
+    }
+
     fn recolor(&self, state: &RenderState, indices: &[u32]) {
         let Some(cloud) = &self.cloud else { return };
         if indices.len() <= 20_000 {
@@ -1295,9 +1341,12 @@ impl eframe::App for App {
         self.status_bar(ui);
         self.tool_rail(ui);
 
-        let detected_epsg = self.cloud.as_ref().and_then(|c| c.crs_epsg);
+        let detected_epsg = self
+            .chosen_crs()
+            .or_else(|| self.cloud.as_ref().and_then(|c| c.crs_epsg));
         self.imagery.window(ui.ctx(), detected_epsg, state.as_ref());
         self.help_window(ui.ctx());
+        self.settings_window(ui.ctx(), state.as_ref());
         self.points_window(ui.ctx());
         self.layers_window(ui.ctx());
         self.identify_window(ui.ctx());

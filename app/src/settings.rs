@@ -5,9 +5,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::camera::InputMode;
 use crate::imagery_ui::{ClipMode, ImageryState, SourceKind};
-use crate::{App, Layout, WidthMode};
+use crate::keys::Keymap;
+use crate::{App, BACKGROUND, Layout, WidthMode};
 
 const KEY: &str = "settings_v1";
+
+/// A class name and color changed or added in the Settings window.
+#[derive(Clone, Serialize, Deserialize)]
+pub struct ClassEdit {
+    pub name: String,
+    pub color: [u8; 3],
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
@@ -78,6 +86,12 @@ pub struct Settings {
     color_rgb: bool,
     edl: bool,
     edl_strength: f32,
+    background: [u8; 3],
+    /// Shortcuts that differ from the defaults.
+    keys: Vec<(String, String)>,
+    classes: Vec<(u8, ClassEdit)>,
+    /// Coordinate system for files that have none.
+    default_epsg: Option<u32>,
     imagery: ImagerySettings,
 }
 
@@ -97,6 +111,10 @@ impl Default for Settings {
             color_rgb: false,
             edl: false,
             edl_strength: 0.5,
+            background: [BACKGROUND.r(), BACKGROUND.g(), BACKGROUND.b()],
+            keys: Vec::new(),
+            classes: Vec::new(),
+            default_epsg: None,
             imagery: ImagerySettings::default(),
         }
     }
@@ -133,6 +151,14 @@ impl Settings {
             color_rgb: app.color_rgb,
             edl: app.edl,
             edl_strength: app.edl_strength,
+            background: app.background,
+            keys: app.keymap.to_saved(),
+            classes: app
+                .class_edits
+                .iter()
+                .map(|(&class, edit)| (class, edit.clone()))
+                .collect(),
+            default_epsg: app.default_epsg,
             imagery: ImagerySettings {
                 open: i.open,
                 wms: i.kind == SourceKind::Wms,
@@ -189,6 +215,11 @@ impl Settings {
         app.color_rgb = self.color_rgb;
         app.edl = self.edl;
         app.edl_strength = self.edl_strength.clamp(0.05, 2.0);
+        app.background = self.background;
+        app.keymap = Keymap::from_saved(&self.keys);
+        app.class_edits = self.classes.iter().cloned().collect();
+        app.rebuild_classes();
+        app.default_epsg = self.default_epsg;
         // An empty link, or an earlier default, becomes the current default.
         let url = self.oblique_url.trim();
         app.oblique_url = if url.is_empty() || crate::oblique::OLD_DEFAULT_URLS.contains(&url) {
