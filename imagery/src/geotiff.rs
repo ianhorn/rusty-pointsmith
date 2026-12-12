@@ -381,10 +381,10 @@ fn read_window<R: Read + Seek>(
                     0..=0
                 } {
                     let k = (ty * across + tx) as usize;
-                    if let (Some(&o), Some(&c)) = (offsets.get(k), counts.get(k)) {
-                        if c > 0 {
-                            blocks.extend((o / BLOCK)..=((o + c - 1) / BLOCK));
-                        }
+                    if let (Some(&o), Some(&c)) = (offsets.get(k), counts.get(k))
+                        && c > 0
+                    {
+                        blocks.extend((o / BLOCK)..=((o + c - 1) / BLOCK));
                     }
                 }
             }
@@ -702,7 +702,7 @@ mod tests {
             max: [x + 5.0, y + 5.0],
         };
         let img = fetch_geotiff(&request(&path, e, [3, 3]), path.to_str().unwrap(), None).unwrap();
-        let centre = &img.rgba[(1 * 3 + 1) * 4..][..4];
+        let centre = &img.rgba[(3 + 1) * 4..][..4];
         assert!((centre[0] as i32 - 99).abs() <= 2, "R {}", centre[0]);
         assert!((centre[1] as i32 - 99).abs() <= 2, "G {}", centre[1]);
         assert_eq!(centre[3], 255);

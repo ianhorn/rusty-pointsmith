@@ -438,25 +438,25 @@ impl App {
                         {
                             req.action = Some(Action::Apply);
                         }
-                        if ui.button("Clear line").clicked() {
-                            if let Some(p) = &mut self.profile {
-                                p.poly.clear();
-                            }
+                        if ui.button("Clear line").clicked()
+                            && let Some(p) = &mut self.profile
+                        {
+                            p.poly.clear();
                         }
                     }
                     (View::Profile, Tool::Measure) => {
                         ui.checkbox(&mut self.ref_snap, "Snap to points")
                             .on_hover_text("Hold Alt to flip this for one click");
-                        if ui.button("Start new line").on_hover_text("Esc").clicked() {
-                            if let Some(p) = &mut self.profile {
-                                p.ref_open = false;
-                            }
+                        if ui.button("Start new line").on_hover_text("Esc").clicked()
+                            && let Some(p) = &mut self.profile
+                        {
+                            p.ref_open = false;
                         }
-                        if ui.button("Clear all").clicked() {
-                            if let Some(p) = &mut self.profile {
-                                p.refs.clear();
-                                p.ref_open = false;
-                            }
+                        if ui.button("Clear all").clicked()
+                            && let Some(p) = &mut self.profile
+                        {
+                            p.refs.clear();
+                            p.ref_open = false;
                         }
                     }
                     _ => {}
@@ -819,22 +819,18 @@ impl App {
                 clear = ui.button("Clear area").clicked();
             }
         }
-        if let Some(d) = grow {
-            if let Some(c) = &mut self.crop {
-                c.poly = offset_polygon(&c.poly, d);
-            }
+        if let Some(d) = grow
+            && let Some(c) = &mut self.crop
+        {
+            c.poly = offset_polygon(&c.poly, d);
         }
-        if full_height {
-            if let (Some(c), Some((lo, hi))) = (&mut self.crop, z_range) {
-                c.zmin = lo - 0.5;
-                c.zmax = hi + 0.5;
-            }
+        if full_height && let (Some(c), Some((lo, hi))) = (&mut self.crop, z_range) {
+            c.zmin = lo - 0.5;
+            c.zmax = hi + 0.5;
         }
-        if refit {
-            if let Some(c) = &self.crop {
-                self.crop_draft = c.poly.clone();
-                self.finish_crop();
-            }
+        if refit && let Some(c) = &self.crop {
+            self.crop_draft = c.poly.clone();
+            self.finish_crop();
         }
         if zoom {
             self.zoom_to_crop();
@@ -1538,7 +1534,7 @@ pub fn group(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(ch);

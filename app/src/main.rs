@@ -704,10 +704,10 @@ impl App {
             );
             return;
         }
-        if let Some(last) = self.crop_draft.last() {
-            if (last[0] - w[0]).hypot(last[1] - w[1]) < min_dist {
-                return;
-            }
+        if let Some(last) = self.crop_draft.last()
+            && (last[0] - w[0]).hypot(last[1] - w[1]) < min_dist
+        {
+            return;
         }
         self.crop_draft.push(w);
     }
@@ -1162,33 +1162,35 @@ impl eframe::App for App {
         }
 
         // Developer hook: open a demo profile across the middle of the tile.
-        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_PROFILE").is_ok() {
-            if let Some(c) = &self.cloud {
-                let m = c.center();
-                self.section_line = Some(([m[0] - 600.0, m[1]], [m[0] + 600.0, m[1]]));
-                self.line_z = [m[2]; 2];
-                self.half_width = 40.0;
-                req.action = Some(Action::MakeProfile);
-            }
+        if self.dev_frames == 30
+            && std::env::var("LIDAR_DEMO_PROFILE").is_ok()
+            && let Some(c) = &self.cloud
+        {
+            let m = c.center();
+            self.section_line = Some(([m[0] - 600.0, m[1]], [m[0] + 600.0, m[1]]));
+            self.line_z = [m[2]; 2];
+            self.half_width = 40.0;
+            req.action = Some(Action::MakeProfile);
         }
 
         if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_SHAPE").is_ok() {
             self.set_tool(Tool::Classify);
         }
         // Developer hook: select a rectangle in Plan with the Classify tool and apply it.
-        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_CLASSIFY").is_ok() {
-            if let Some(m) = self.cloud.as_ref().map(|c| c.center()) {
-                self.set_tool(Tool::Classify);
-                self.cls_draft = vec![
-                    [m[0] - 400.0, m[1] - 250.0, 0.0],
-                    [m[0] + 400.0, m[1] - 250.0, 0.0],
-                    [m[0] + 400.0, m[1] + 250.0, 0.0],
-                    [m[0] - 400.0, m[1] + 250.0, 0.0],
-                ];
-                self.finish_selection(View::Plan, egui::Rect::NOTHING);
-                self.from = vec![2];
-                self.to = 17;
-            }
+        if self.dev_frames == 30
+            && std::env::var("LIDAR_DEMO_CLASSIFY").is_ok()
+            && let Some(m) = self.cloud.as_ref().map(|c| c.center())
+        {
+            self.set_tool(Tool::Classify);
+            self.cls_draft = vec![
+                [m[0] - 400.0, m[1] - 250.0, 0.0],
+                [m[0] + 400.0, m[1] - 250.0, 0.0],
+                [m[0] + 400.0, m[1] + 250.0, 0.0],
+                [m[0] - 400.0, m[1] + 250.0, 0.0],
+            ];
+            self.finish_selection(View::Plan, egui::Rect::NOTHING);
+            self.from = vec![2];
+            self.to = 17;
         }
         // Developer hook: press O (with LIDAR_OBLIQUE_DRY the link is shown, not opened).
         if self.dev_frames == 60 && std::env::var("LIDAR_DEMO_OBLIQUE").is_ok() {
@@ -1201,26 +1203,27 @@ impl eframe::App for App {
             self.demo_export(ui.ctx(), p.into());
         }
         // Developer hook: ask to open another tile, as a drop or File > Open would.
-        if self.dev_frames == 60 {
-            if let Ok(p) = std::env::var("LIDAR_DEMO_OPEN") {
-                self.request_open(p);
-            }
+        if self.dev_frames == 60
+            && let Ok(p) = std::env::var("LIDAR_DEMO_OPEN")
+        {
+            self.request_open(p);
         }
         if self.dev_frames == 40 && std::env::var("LIDAR_DEMO_CLASSIFY").is_ok() {
             req.action = Some(Action::ApplySelection);
         }
 
         // Developer hook: crop to a sample four-sided area near the middle of the tile.
-        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_AREA").is_ok() {
-            if let Some(m) = self.cloud.as_ref().map(|c| c.center()) {
-                self.crop_draft = vec![
-                    [m[0] - 500.0, m[1] - 300.0],
-                    [m[0] + 500.0, m[1] - 300.0],
-                    [m[0] + 600.0, m[1] + 400.0],
-                    [m[0] - 400.0, m[1] + 300.0],
-                ];
-                self.finish_crop();
-            }
+        if self.dev_frames == 30
+            && std::env::var("LIDAR_DEMO_AREA").is_ok()
+            && let Some(m) = self.cloud.as_ref().map(|c| c.center())
+        {
+            self.crop_draft = vec![
+                [m[0] - 500.0, m[1] - 300.0],
+                [m[0] + 500.0, m[1] - 300.0],
+                [m[0] + 600.0, m[1] + 400.0],
+                [m[0] - 400.0, m[1] + 300.0],
+            ];
+            self.finish_crop();
         }
         if self.dev_frames == 40 && std::env::var("LIDAR_DEMO_AREA").is_ok() {
             self.set_tool(Tool::Area);
@@ -1236,13 +1239,14 @@ impl eframe::App for App {
         }
 
         // Developer hook: identify a sample point and open the Points panel.
-        if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_IDENTIFY").is_ok() {
-            if let Some(n) = self.cloud.as_ref().map(|c| c.len()) {
-                self.set_tool(Tool::Identify);
-                self.identify_at(n / 2);
-                self.points_open = true;
-                self.imagery.hidden[2] = true;
-            }
+        if self.dev_frames == 30
+            && std::env::var("LIDAR_DEMO_IDENTIFY").is_ok()
+            && let Some(n) = self.cloud.as_ref().map(|c| c.len())
+        {
+            self.set_tool(Tool::Identify);
+            self.identify_at(n / 2);
+            self.points_open = true;
+            self.imagery.hidden[2] = true;
         }
 
         if matches!(self.view, View::Scene | View::Plan) {
@@ -1273,12 +1277,12 @@ impl eframe::App for App {
             self.awaiting_width = false;
             self.tool_for_new_view();
             // Coming back from the profile: the same view, with the tool you left (e.g. Section).
-            if from == View::Profile {
-                if let Some((v, t)) = self.tool_before_profile {
-                    if v == self.view && chrome::tools_for(self.view).contains(&t) {
-                        self.tool = t;
-                    }
-                }
+            if from == View::Profile
+                && let Some((v, t)) = self.tool_before_profile
+                && v == self.view
+                && chrome::tools_for(self.view).contains(&t)
+            {
+                self.tool = t;
             }
         }
 
@@ -1356,10 +1360,10 @@ impl eframe::App for App {
                 }
             }
             // O with the mouse outside the panes: the middle of the active view.
-            if std::mem::take(&mut self.oblique_key) {
-                if let Some(spot) = self.oblique_view_center() {
-                    self.open_oblique(spot);
-                }
+            if std::mem::take(&mut self.oblique_key)
+                && let Some(spot) = self.oblique_view_center()
+            {
+                self.open_oblique(spot);
             }
             // Imagery: finish downloads, upload textures, refetch in View mode.
             if let (Some(state), Some(cloud)) = (&state, self.cloud.as_ref()) {
@@ -1388,10 +1392,10 @@ impl eframe::App for App {
         if req.save_as {
             self.save_as();
         }
-        if req.open {
-            if let Some(path) = pick_las() {
-                self.request_open(path);
-            }
+        if req.open
+            && let Some(path) = pick_las()
+        {
+            self.request_open(path);
         }
         if let (Some(path), Some(state)) = (self.open_now.take(), &state) {
             self.open(state, &path);
@@ -1464,10 +1468,10 @@ fn load_class_table() -> ClassTable {
     if let Some(dir) = user_folder() {
         candidates.push(dir.join("classes.csv"));
     }
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("classes.csv"));
-        }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join("classes.csv"));
     }
     for path in candidates {
         if table.load_csv(&path).is_ok() {

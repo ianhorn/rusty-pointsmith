@@ -22,7 +22,7 @@ fn main() {
                 .filter_map(|s| s.parse().ok())
                 .collect();
             let (z, x, y) = (
-                nums.get(0).copied().unwrap_or(0),
+                nums.first().copied().unwrap_or(0),
                 nums.get(1).copied().unwrap_or(0),
                 nums.get(2).copied().unwrap_or(0),
             );
