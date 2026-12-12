@@ -989,6 +989,7 @@ impl App {
                 self.open_oblique(spot);
             }
         }
+        self.cursor_readout(ui, &painter, &response, rect, view);
         if let Some(i) = identify_request {
             self.identify_at(i);
         }

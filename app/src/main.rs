@@ -9,6 +9,7 @@ mod imagery_ui;
 mod oblique;
 mod open_file;
 mod panes;
+mod readout;
 mod renderer;
 mod selection;
 mod settings;
@@ -256,6 +257,8 @@ struct App {
     section_line: Option<([f32; 2], [f32; 2])>,
     half_width: f32,
     profile: Option<ProfileState>,
+    /// The point under the cursor in each pane, for the coordinate readout.
+    lookups: [readout::PointLookup; 3],
     side: Side,
     /// Classes the classify action takes points from; empty means any class.
     from: Vec<u8>,
@@ -410,6 +413,7 @@ impl App {
             section_line: None,
             half_width: 5.0,
             profile: None,
+            lookups: Default::default(),
             side: Side::Above,
             from: Vec::new(),
             to: 6,
@@ -529,6 +533,7 @@ impl App {
                 }
                 self.imagery.on_cloud_loaded(&cloud);
                 self.cloud = Some(cloud);
+                self.lookups = Default::default();
                 self.section_line = None;
                 self.awaiting_width = false;
                 self.profile = None;
