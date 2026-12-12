@@ -8,7 +8,7 @@ description = "Rusty Pointsmith: a desktop editor for cleaning up lidar point cl
 
 [dependencies]
 bytemuck = "1.25.2"
-eframe = { version = "0.37.0", features = ["persistence"] }
+eframe = { version = "0.38.0", features = ["persistence"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 pointsmith-core = { version = "0.1.0", path = "../core" }
 pointsmith-imagery = { version = "0.1.0", path = "../imagery" }
