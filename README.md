@@ -62,9 +62,17 @@ Download the installer for your system from the
 | macOS | `….dmg`: open it and drag Rusty Pointsmith to Applications |
 | Linux | `….deb` for Debian/Ubuntu, or `….AppImage` for any distribution |
 
-The installers aren't code-signed yet. On Windows, SmartScreen may say "Windows protected
-your PC": choose **More info > Run anyway**. On macOS, right-click the app and choose
-**Open** the first time.
+The installers aren't signed with a paid developer certificate, so your system may warn you the
+first time.
+
+- **Windows:** if SmartScreen says "Windows protected your PC", choose **More info > Run anyway**.
+- **macOS:** drag the app to Applications and open it. When macOS blocks it, go to **System
+  Settings > Privacy & Security** and click **Open Anyway**. If it says the app is "damaged"
+  (releases up to 0.1.42), run this in Terminal, then open it again:
+
+  ```bash
+  xattr -cr "/Applications/Rusty Pointsmith.app"
+  ```
 
 ## Build and run
 
