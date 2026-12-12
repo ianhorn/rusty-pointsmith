@@ -57,9 +57,13 @@ fn is_newer(latest: &str, current: &str) -> bool {
 /// The release described by GitHub's reply.
 fn parse_release(json: &str) -> Result<Release, String> {
     let v: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let tag = v["tag_name"].as_str().ok_or("GitHub's reply has no version tag")?;
+    let tag = v["tag_name"]
+        .as_str()
+        .ok_or("GitHub's reply has no version tag")?;
     if parse_version(tag).is_none() {
-        return Err(format!("The latest release's tag \"{tag}\" isn't a version number"));
+        return Err(format!(
+            "The latest release's tag \"{tag}\" isn't a version number"
+        ));
     }
     Ok(Release {
         version: tag.trim_start_matches(['v', 'V']).to_string(),
@@ -68,8 +72,10 @@ fn parse_release(json: &str) -> Result<Release, String> {
 }
 
 fn fetch_latest() -> Result<Release, String> {
-    let agent: ureq::Agent =
-        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15))).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .build()
+        .into();
     let body = agent
         .get(LATEST_API)
         .header("User-Agent", "rusty-pointsmith") // GitHub rejects requests without one
@@ -115,7 +121,9 @@ impl App {
             let result = match rx.try_recv() {
                 Ok(r) => Some(r),
                 Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => Some(Err("the check stopped unexpectedly".to_string())),
+                Err(TryRecvError::Disconnected) => {
+                    Some(Err("the check stopped unexpectedly".to_string()))
+                }
             };
             if let Some(result) = result {
                 self.update.pending = None;
@@ -140,7 +148,9 @@ impl App {
     }
 
     fn update_window(&mut self, ctx: &egui::Context) {
-        let Some(result) = self.update.window.clone() else { return };
+        let Some(result) = self.update.window.clone() else {
+            return;
+        };
         let current = current_version();
         let mut open_url: Option<String> = None;
         let mut close = false;
@@ -151,7 +161,10 @@ impl App {
                     ui.heading("A newer version is available");
                     ui.add_space(4.0);
                     ui.label(format!("Installed: {current}\nLatest: {}", r.version));
-                    ui.label(RichText::new("Save your edits and close the app before installing it.").weak());
+                    ui.label(
+                        RichText::new("Save your edits and close the app before installing it.")
+                            .weak(),
+                    );
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if ui.button("Open the download page").clicked() {
@@ -210,8 +223,15 @@ mod tests {
 
     #[test]
     fn reads_githubs_reply() {
-        let r = parse_release(r#"{"tag_name":"v0.2.0","html_url":"https://example.test/r"}"#).unwrap();
-        assert_eq!(r, Release { version: "0.2.0".into(), url: "https://example.test/r".into() });
+        let r =
+            parse_release(r#"{"tag_name":"v0.2.0","html_url":"https://example.test/r"}"#).unwrap();
+        assert_eq!(
+            r,
+            Release {
+                version: "0.2.0".into(),
+                url: "https://example.test/r".into()
+            }
+        );
         assert!(parse_release(r#"{"message":"Not Found"}"#).is_err());
         assert!(parse_release(r#"{"tag_name":"latest"}"#).is_err());
     }

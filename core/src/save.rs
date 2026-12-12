@@ -42,9 +42,19 @@ impl SourceInfo {
         };
         let extended = format >= 6;
         if record_len < if extended { 17 } else { 16 } {
-            return Err(Error::Unsupported(format!("unexpected record length {record_len}")));
+            return Err(Error::Unsupported(format!(
+                "unexpected record length {record_len}"
+            )));
         }
-        Ok(Self { path: path.to_path_buf(), data_offset, record_len, extended, compressed, point_count, copc: false })
+        Ok(Self {
+            path: path.to_path_buf(),
+            data_offset,
+            record_len,
+            extended,
+            compressed,
+            point_count,
+            copc: false,
+        })
     }
 
     /// Highest class number this point format can store.
@@ -76,7 +86,11 @@ impl SourceInfo {
         let class_off = if self.extended { 16 } else { 15 };
         for &(i, c) in edits {
             let pos = (base + i as u64 * record_len + class_off) as usize;
-            buf[pos] = if self.extended { c } else { (buf[pos] & 0xE0) | (c & 0x1F) };
+            buf[pos] = if self.extended {
+                c
+            } else {
+                (buf[pos] & 0xE0) | (c & 0x1F)
+            };
         }
     }
 
@@ -85,7 +99,9 @@ impl SourceInfo {
     /// Uncompressed LAS only.
     pub fn patch(&self, path: &Path, edits: &[(u32, u8)]) -> Result<(), Error> {
         if self.compressed {
-            return Err(Error::Unsupported("compressed files must be rewritten, not patched".into()));
+            return Err(Error::Unsupported(
+                "compressed files must be rewritten, not patched".into(),
+            ));
         }
         self.check_classes(edits)?;
         if edits.is_empty() {
@@ -96,7 +112,9 @@ impl SourceInfo {
         let mut map = unsafe { memmap2::MmapMut::map_mut(&file)? };
         let end = self.data_offset + self.point_count * self.record_len;
         if (map.len() as u64) < end {
-            return Err(Error::Unsupported("file is shorter than its header says".into()));
+            return Err(Error::Unsupported(
+                "file is shorter than its header says".into(),
+            ));
         }
         self.apply_edits(&mut map, self.data_offset, self.record_len, edits);
         map.flush()?;
@@ -115,7 +133,8 @@ impl SourceInfo {
         // LASzip record (the writer makes a fresh one; COPC's variable-size
         // chunks would otherwise be carried over and crash the encoder).
         let stale = |v: &las::Vlr| {
-            v.user_id.eq_ignore_ascii_case("copc") || v.user_id.eq_ignore_ascii_case("laszip encoded")
+            v.user_id.eq_ignore_ascii_case("copc")
+                || v.user_id.eq_ignore_ascii_case("laszip encoded")
         };
         builder.vlrs.retain(|v| !stale(v));
         builder.evlrs.retain(|v| !stale(v));
@@ -126,8 +145,12 @@ impl SourceInfo {
         let record_len = data.record_len() as u64;
         self.apply_edits(data.resize_for(n), 0, record_len, edits);
 
-        let ext = dest.extension().map_or("las".to_string(), |e| e.to_string_lossy().into_owned());
-        let stem = dest.file_stem().map_or("out".to_string(), |s| s.to_string_lossy().into_owned());
+        let ext = dest
+            .extension()
+            .map_or("las".to_string(), |e| e.to_string_lossy().into_owned());
+        let stem = dest
+            .file_stem()
+            .map_or("out".to_string(), |s| s.to_string_lossy().into_owned());
         let tmp = dest.with_file_name(format!("{stem}.saving.{ext}"));
         let written = (|| -> Result<(), Error> {
             let mut w = las::Writer::from_path(&tmp, header)?;

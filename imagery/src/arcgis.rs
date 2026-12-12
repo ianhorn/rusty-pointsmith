@@ -40,12 +40,21 @@ static EXPORT_FAILED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None)
 /// The service's tile cache, read once from its `?f=json` description.
 /// Network errors are not remembered, so a later call can try again.
 pub(crate) fn tile_cache(base: &str) -> Option<TileCache> {
-    if let Some(known) = TILE_CACHES.lock().unwrap().get_or_insert_default().get(base) {
+    if let Some(known) = TILE_CACHES
+        .lock()
+        .unwrap()
+        .get_or_insert_default()
+        .get(base)
+    {
         return known.clone();
     }
     let json = crate::download_text(&format!("{base}?f=json"), Duration::from_secs(15)).ok()?;
     let found = parse_tile_cache(base, &json);
-    TILE_CACHES.lock().unwrap().get_or_insert_default().insert(base.to_string(), found.clone());
+    TILE_CACHES
+        .lock()
+        .unwrap()
+        .get_or_insert_default()
+        .insert(base.to_string(), found.clone());
     found
 }
 
@@ -64,7 +73,11 @@ pub(crate) fn export_recently_failed(base: &str) -> bool {
 }
 
 pub(crate) fn mark_export_failed(base: &str) {
-    EXPORT_FAILED.lock().unwrap().get_or_insert_default().insert(base.to_string(), Instant::now());
+    EXPORT_FAILED
+        .lock()
+        .unwrap()
+        .get_or_insert_default()
+        .insert(base.to_string(), Instant::now());
 }
 
 /// Read the tile cache out of a MapServer/ImageServer JSON description.
@@ -76,11 +89,17 @@ pub(crate) fn parse_tile_cache(base: &str, json: &str) -> Option<TileCache> {
         return None;
     }
     let info = &compact[compact.find("\"tileInfo\":")?..];
-    let web_mercator = ["\"wkid\":102100", "\"wkid\":3857", "\"latestWkid\":3857", "\"wkid\":102113"]
-        .iter()
-        .any(|w| info.contains(w));
+    let web_mercator = [
+        "\"wkid\":102100",
+        "\"wkid\":3857",
+        "\"latestWkid\":3857",
+        "\"wkid\":102113",
+    ]
+    .iter()
+    .any(|w| info.contains(w));
     let tiles_256 = info.contains("\"rows\":256") && info.contains("\"cols\":256");
-    let world_origin = number_after(info, "\"origin\":{\"x\":").is_some_and(|x| (x + 20037508.342787).abs() < 1.0);
+    let world_origin =
+        number_after(info, "\"origin\":{\"x\":").is_some_and(|x| (x + 20037508.342787).abs() < 1.0);
     if !(web_mercator && tiles_256 && world_origin) {
         return None;
     }
@@ -90,13 +109,18 @@ pub(crate) fn parse_tile_cache(base: &str, json: &str) -> Option<TileCache> {
         .match_indices("\"level\":")
         .filter_map(|(i, _)| number_after(&lods[i..], "\"level\":"))
         .fold(None::<f64>, |m, l| Some(m.map_or(l, |m| m.max(l))))?;
-    Some(TileCache { template: format!("{base}/tile/{{z}}/{{y}}/{{x}}"), max_zoom: max_level.clamp(0.0, 23.0) as u8 })
+    Some(TileCache {
+        template: format!("{base}/tile/{{z}}/{{y}}/{{x}}"),
+        max_zoom: max_level.clamp(0.0, 23.0) as u8,
+    })
 }
 
 /// The number that follows `key` in `s`.
 fn number_after(s: &str, key: &str) -> Option<f64> {
     let rest = &s[s.find(key)? + key.len()..];
-    let end = rest.find(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E'))).unwrap_or(rest.len());
+    let end = rest
+        .find(|c: char| !(c.is_ascii_digit() || matches!(c, '-' | '+' | '.' | 'e' | 'E')))
+        .unwrap_or(rest.len());
     rest[..end].parse().ok()
 }
 
@@ -114,16 +138,34 @@ mod tests {
     #[test]
     fn reads_web_mercator_tile_cache() {
         let t = parse_tile_cache("https://h/arcgis/rest/services/Img/MapServer", KY).unwrap();
-        assert_eq!(t.template, "https://h/arcgis/rest/services/Img/MapServer/tile/{z}/{y}/{x}");
+        assert_eq!(
+            t.template,
+            "https://h/arcgis/rest/services/Img/MapServer/tile/{z}/{y}/{x}"
+        );
         assert_eq!(t.max_zoom, 21);
     }
 
     #[test]
     fn ignores_services_without_a_usable_cache() {
-        assert_eq!(parse_tile_cache("b", &KY.replace("\"singleFusedMapCache\":true", "\"singleFusedMapCache\":false")), None);
+        assert_eq!(
+            parse_tile_cache(
+                "b",
+                &KY.replace(
+                    "\"singleFusedMapCache\":true",
+                    "\"singleFusedMapCache\":false"
+                )
+            ),
+            None
+        );
         // A cache in State Plane has a different origin and spatial reference.
-        let sp = KY.replace("102100", "3089").replace("3857", "3089").replace("-2.0037508342787E7,", "-1.19E8,");
+        let sp = KY
+            .replace("102100", "3089")
+            .replace("3857", "3089")
+            .replace("-2.0037508342787E7,", "-1.19E8,");
         assert_eq!(parse_tile_cache("b", &sp), None);
-        assert_eq!(parse_tile_cache("b", &KY.replace("\"rows\":256", "\"rows\":512")), None);
+        assert_eq!(
+            parse_tile_cache("b", &KY.replace("\"rows\":256", "\"rows\":512")),
+            None
+        );
     }
 }

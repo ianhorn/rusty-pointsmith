@@ -17,7 +17,9 @@ fn main() {
     } else {
         u32::from_le_bytes(h[107..111].try_into().unwrap()) as usize
     };
-    println!("LAS {major}.{minor}, point format {format}, record {rec} bytes, {count} points, data at {offset}");
+    println!(
+        "LAS {major}.{minor}, point format {format}, record {rec} bytes, {count} points, data at {offset}"
+    );
     let extended = format >= 6;
     let mut classes = [0usize; 256];
     let (mut synth, mut key, mut withheld, mut overlap) = (0usize, 0usize, 0usize, 0usize);
@@ -61,5 +63,7 @@ fn main() {
             println!("  class {c} source {id}: {n}");
         }
     }
-    println!("flags: synthetic {synth}, key-point {key}, withheld {withheld}, overlap(flag) {overlap}");
+    println!(
+        "flags: synthetic {synth}, key-point {key}, withheld {withheld}, overlap(flag) {overlap}"
+    );
 }

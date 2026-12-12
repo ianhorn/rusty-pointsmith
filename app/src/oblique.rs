@@ -14,7 +14,8 @@ use crate::{App, View};
 /// viewer drop a pin there and open the oblique photo of it; with `ll` alone it
 /// only shows the map.
 /// `look` picks which way the photo faces.
-pub const DEFAULT_URL: &str = "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}&pin={lat}%2C{lon}&look={look}";
+pub const DEFAULT_URL: &str =
+    "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}&pin={lat}%2C{lon}&look={look}";
 
 /// Earlier defaults; saved settings holding one are upgraded to `DEFAULT_URL`.
 pub const OLD_DEFAULT_URLS: [&str; 3] = [
@@ -78,18 +79,29 @@ impl App {
     /// The spot under `pos` in a pane: the visible point under the cursor in 3D
     /// (else the orbit centre), the map position in Plan, and the position along
     /// the cut in the Profile.
-    pub(crate) fn oblique_spot_at(&self, view: View, pos: egui::Pos2, rect: egui::Rect) -> Option<Spot> {
+    pub(crate) fn oblique_spot_at(
+        &self,
+        view: View,
+        pos: egui::Pos2,
+        rect: egui::Rect,
+    ) -> Option<Spot> {
         let xy = match view {
-            View::Scene => {
-                self.pick(pos, rect).map_or([self.camera.target[0], self.camera.target[1]], |p| [p[0], p[1]])
-            }
+            View::Scene => self
+                .pick(pos, rect)
+                .map_or([self.camera.target[0], self.camera.target[1]], |p| {
+                    [p[0], p[1]]
+                }),
             View::Plan => self.plan_cam.screen_to_world(pos, rect),
             View::Profile => {
                 let p = self.profile.as_ref()?;
                 self.along_cut(p.cam.screen_to_world(pos, rect)[0])?
             }
         };
-        Some(Spot { xy, units_per_px: self.units_per_px(view, rect.height()), view })
+        Some(Spot {
+            xy,
+            units_per_px: self.units_per_px(view, rect.height()),
+            view,
+        })
     }
 
     /// The middle of the active view, used when the mouse isn't over a pane.
@@ -105,29 +117,42 @@ impl App {
     /// `xy` with the scale of the active view as last drawn.
     pub(crate) fn spot_in_active_view(&self, xy: [f32; 2]) -> Spot {
         let h = self.pane_heights[crate::view_slot(self.view)];
-        Spot { xy, units_per_px: self.units_per_px(self.view, h), view: self.view }
+        Spot {
+            xy,
+            units_per_px: self.units_per_px(self.view, h),
+            view: self.view,
+        }
     }
 
     /// The map position `s` along the profile's cut (clamped to the cut).
     fn along_cut(&self, s: f32) -> Option<[f32; 2]> {
         let (a, b, _) = self.profile.as_ref()?.key;
-        let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1e-6);
+        let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2))
+            .sqrt()
+            .max(1e-6);
         let s = s.clamp(0.0, len);
-        Some([a[0] + (b[0] - a[0]) * s / len, a[1] + (b[1] - a[1]) * s / len])
+        Some([
+            a[0] + (b[0] - a[0]) * s / len,
+            a[1] + (b[1] - a[1]) * s / len,
+        ])
     }
 
     /// Open the viewer at `spot` in the web browser.
     pub(crate) fn open_oblique(&mut self, spot: Spot) {
         let Some(cloud) = &self.cloud else { return };
         let Some(proj) = self.imagery.projection() else {
-            self.status = "Can't open the oblique viewer: the file's coordinate system is unknown".into();
+            self.status =
+                "Can't open the oblique viewer: the file's coordinate system is unknown".into();
             return;
         };
-        let (x, y) = (cloud.origin[0] + spot.xy[0] as f64, cloud.origin[1] + spot.xy[1] as f64);
+        let (x, y) = (
+            cloud.origin[0] + spot.xy[0] as f64,
+            cloud.origin[1] + spot.xy[1] as f64,
+        );
         let (lon, lat) = proj.to_lonlat(x, y);
-        let zoom = spot
-            .units_per_px
-            .map_or(FALLBACK_ZOOM, |u| web_zoom(u as f64 * proj.unit_metres(), lat));
+        let zoom = spot.units_per_px.map_or(FALLBACK_ZOOM, |u| {
+            web_zoom(u as f64 * proj.unit_metres(), lat)
+        });
         // The photo faces the way the 3D camera looks (forward is (-sin yaw, cos yaw),
         // so its azimuth is -yaw); the Plan view is north-up.
         let look = match spot.view {
@@ -160,13 +185,23 @@ pub(crate) fn open_in_browser(url: &str) -> std::io::Result<()> {
     let (verb, file) = (wide("open"), wide(url));
     // SAFETY: both strings are NUL-terminated and outlive the call.
     let r = unsafe {
-        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
     };
     // Values above 32 mean success; smaller ones are error codes.
     if r as isize > 32 {
         Ok(())
     } else {
-        Err(std::io::Error::other(format!("Windows error {}", r as isize)))
+        Err(std::io::Error::other(format!(
+            "Windows error {}",
+            r as isize
+        )))
     }
 }
 
@@ -214,6 +249,9 @@ mod tests {
         // The KY single-zone origin (false easting/northing) is at 36.3333 N, 85.75 W.
         let p = pointsmith_imagery::Projection::from_epsg(3089).unwrap();
         let (lon, lat) = p.to_lonlat(4921250.0, 3280833.3333);
-        assert!((lat - 36.333333).abs() < 1e-5 && (lon + 85.75).abs() < 1e-5, "{lat} {lon}");
+        assert!(
+            (lat - 36.333333).abs() < 1e-5 && (lon + 85.75).abs() < 1e-5,
+            "{lat} {lon}"
+        );
     }
 }

@@ -165,13 +165,25 @@ impl Settings {
     }
 
     pub fn apply(&self, app: &mut App) {
-        app.input = if self.touchpad { InputMode::Touchpad } else { InputMode::Mouse };
+        app.input = if self.touchpad {
+            InputMode::Touchpad
+        } else {
+            InputMode::Mouse
+        };
         app.point_size = self.point_size.clamp(1.0, 12.0);
-        app.width_mode = if self.width_click { WidthMode::Click } else { WidthMode::Fixed };
+        app.width_mode = if self.width_click {
+            WidthMode::Click
+        } else {
+            WidthMode::Fixed
+        };
         app.half_width = self.half_width.clamp(0.1, 500.0);
         app.ref_snap = self.ref_snap;
         app.to = self.to_class;
-        app.layout = if self.split { Layout::Split } else { Layout::Single };
+        app.layout = if self.split {
+            Layout::Split
+        } else {
+            Layout::Single
+        };
         app.split_ratio = self.split_ratio.clamp(0.2, 0.8);
         app.check_updates = self.check_updates;
         app.color_rgb = self.color_rgb;

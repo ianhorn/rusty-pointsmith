@@ -12,8 +12,19 @@ const AMBER: Color32 = Color32::from_rgb(255, 200, 80);
 /// The tools offered in each view, in rail order.
 pub fn tools_for(view: View) -> &'static [Tool] {
     match view {
-        View::Scene | View::Plan => &[Tool::Navigate, Tool::Identify, Tool::Classify, Tool::Section, Tool::Area],
-        View::Profile => &[Tool::Navigate, Tool::Identify, Tool::Classify, Tool::Measure],
+        View::Scene | View::Plan => &[
+            Tool::Navigate,
+            Tool::Identify,
+            Tool::Classify,
+            Tool::Section,
+            Tool::Area,
+        ],
+        View::Profile => &[
+            Tool::Navigate,
+            Tool::Identify,
+            Tool::Classify,
+            Tool::Measure,
+        ],
     }
 }
 
@@ -42,12 +53,20 @@ impl Tool {
 
     fn tip(self) -> &'static str {
         match self {
-            Tool::Navigate => "Move around the view. In 3D, drag orbits; in Plan and Profile, drag pans.",
+            Tool::Navigate => {
+                "Move around the view. In 3D, drag orbits; in Plan and Profile, drag pans."
+            }
             Tool::Identify => "Click a point to see all of its attributes.",
-            Tool::Area => "Draw an area on the map; only the points inside the box it makes are shown.",
+            Tool::Area => {
+                "Draw an area on the map; only the points inside the box it makes are shown."
+            }
             Tool::Section => "Draw a cut line across the points to open a profile of it.",
-            Tool::Classify => "Change the class of points: draw an outline on the map, or a line in the profile.",
-            Tool::Measure => "Draw reference lines to measure length, rise and slope. They never change classes.",
+            Tool::Classify => {
+                "Change the class of points: draw an outline on the map, or a line in the profile."
+            }
+            Tool::Measure => {
+                "Draw reference lines to measure length, rise and slope. They never change classes."
+            }
         }
     }
 }
@@ -78,36 +97,47 @@ impl App {
     /// button to make it fill the window.
     pub fn pane_header(&mut self, ui: &mut egui::Ui, rect: egui::Rect, view: View) {
         let active = view == self.view;
-        let fill = if active { Color32::from_rgb(26, 42, 58) } else { Color32::from_gray(28) };
+        let fill = if active {
+            Color32::from_rgb(26, 42, 58)
+        } else {
+            Color32::from_gray(28)
+        };
         ui.painter().rect_filled(rect, 0.0, fill);
-        ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(6.0, 2.0))), |ui| {
-            ui.horizontal_centered(|ui| {
-                match view {
-                    View::Profile => {
-                        let color = if active { ACCENT } else { Color32::from_gray(150) };
-                        ui.label(RichText::new("Profile").strong().color(color));
-                    }
-                    _ => {
-                        for (v, name) in [(View::Scene, "3D"), (View::Plan, "Plan")] {
-                            if ui.selectable_label(view == v, name).clicked() {
-                                self.view = v;
-                                self.map_view = v;
+        ui.scope_builder(
+            egui::UiBuilder::new().max_rect(rect.shrink2(egui::vec2(6.0, 2.0))),
+            |ui| {
+                ui.horizontal_centered(|ui| {
+                    match view {
+                        View::Profile => {
+                            let color = if active {
+                                ACCENT
+                            } else {
+                                Color32::from_gray(150)
+                            };
+                            ui.label(RichText::new("Profile").strong().color(color));
+                        }
+                        _ => {
+                            for (v, name) in [(View::Scene, "3D"), (View::Plan, "Plan")] {
+                                if ui.selectable_label(view == v, name).clicked() {
+                                    self.view = v;
+                                    self.map_view = v;
+                                }
                             }
                         }
                     }
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .small_button("Full screen")
-                        .on_hover_text("Make this view fill the window")
-                        .clicked()
-                    {
-                        self.layout = Layout::Single;
-                        self.view = view;
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .small_button("Full screen")
+                            .on_hover_text("Make this view fill the window")
+                            .clicked()
+                        {
+                            self.layout = Layout::Single;
+                            self.view = view;
+                        }
+                    });
                 });
-            });
-        });
+            },
+        );
     }
 
     /// Esc backs out one level at a time: first whatever is half done (an area being drawn,
@@ -117,19 +147,29 @@ impl App {
         if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             return;
         }
-        if !self.cls_draft.is_empty() || self.cls_drag.is_some() || self.shape_drag.is_some() || !self.brush_path.is_empty() {
+        if !self.cls_draft.is_empty()
+            || self.cls_drag.is_some()
+            || self.shape_drag.is_some()
+            || !self.brush_path.is_empty()
+        {
             self.shape_drag = None;
             self.brush_path.clear();
             self.cls_draft.clear();
             self.cls_drag = None;
-        } else if !self.crop_draft.is_empty() || self.crop_drag.is_some() || self.area_drag_scr.is_some() {
+        } else if !self.crop_draft.is_empty()
+            || self.crop_drag.is_some()
+            || self.area_drag_scr.is_some()
+        {
             self.area_drag_scr = None;
             self.crop_draft.clear();
             self.crop_drag = None;
         } else if self.awaiting_width {
             self.awaiting_width = false;
             self.status = "Cancelled; the section line is kept, drag again to redraw".into();
-        } else if self.view == View::Profile && self.tool == Tool::Measure && self.profile.as_ref().is_some_and(|p| p.ref_open) {
+        } else if self.view == View::Profile
+            && self.tool == Tool::Measure
+            && self.profile.as_ref().is_some_and(|p| p.ref_open)
+        {
             if let Some(p) = &mut self.profile {
                 p.ref_open = false;
             }
@@ -186,7 +226,11 @@ impl App {
             req.action = Some(Action::CloseProfile);
         }
         if pressed(ui, egui::Key::T) {
-            self.layout = if self.layout == Layout::Single { Layout::Split } else { Layout::Single };
+            self.layout = if self.layout == Layout::Single {
+                Layout::Split
+            } else {
+                Layout::Single
+            };
         }
         if pressed(ui, egui::Key::B) {
             self.imagery.open = !self.imagery.open;
@@ -328,7 +372,9 @@ impl App {
 
     /// Options for the active tool.
     pub fn context_bar(&mut self, ui: &mut egui::Ui, req: &mut Requests) {
-        let classes = self.classes.menu_classes(self.class_counts.iter().map(|(c, _)| *c));
+        let classes = self
+            .classes
+            .menu_classes(self.class_counts.iter().map(|(c, _)| *c));
         let preview = if self.view == View::Profile && self.tool == Tool::Classify {
             self.matching_points().len()
         } else {
@@ -366,8 +412,12 @@ impl App {
                     },
                     (View::Scene | View::Plan, Tool::Section) => self.section_options(ui, req),
                     (View::Scene | View::Plan, Tool::Area) => self.area_options(ui),
-                    (View::Scene | View::Plan, Tool::Classify) => self.classify_area_options(ui, req, &classes),
-                    (View::Profile, Tool::Classify) if self.shape != crate::shapes::Shape::Outline => {
+                    (View::Scene | View::Plan, Tool::Classify) => {
+                        self.classify_area_options(ui, req, &classes)
+                    }
+                    (View::Profile, Tool::Classify)
+                        if self.shape != crate::shapes::Shape::Outline =>
+                    {
                         self.classify_area_options(ui, req, &classes)
                     }
                     (View::Profile, Tool::Classify) => {
@@ -379,7 +429,10 @@ impl App {
                         self.class_pickers(ui, &classes);
                         ui.separator();
                         if ui
-                            .add_enabled(preview > 0, egui::Button::new(format!("Apply to {preview} points")))
+                            .add_enabled(
+                                preview > 0,
+                                egui::Button::new(format!("Apply to {preview} points")),
+                            )
                             .on_hover_text("Enter")
                             .clicked()
                         {
@@ -475,12 +528,25 @@ impl App {
         } else if covers(false) {
             "all classes".to_string()
         } else if self.from.len() <= 4 {
-            format!("{} classes: {}", self.from.len(), self.from.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(", "))
+            format!(
+                "{} classes: {}",
+                self.from.len(),
+                self.from
+                    .iter()
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         } else {
             format!(
                 "{} classes: {}, ...",
                 self.from.len(),
-                self.from.iter().take(3).map(|c| c.to_string()).collect::<Vec<_>>().join(", ")
+                self.from
+                    .iter()
+                    .take(3)
+                    .map(|c| c.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         };
         egui::ComboBox::from_id_salt("from")
@@ -492,10 +558,18 @@ impl App {
                         self.from = classes.to_vec();
                         self.from.sort_unstable();
                     }
-                    if ui.button("Deselect all").on_hover_text("Same as any class").clicked() {
+                    if ui
+                        .button("Deselect all")
+                        .on_hover_text("Same as any class")
+                        .clicked()
+                    {
                         self.from.clear();
                     }
-                    if ui.button("Non-ground").on_hover_text("Every class except 2 Ground").clicked() {
+                    if ui
+                        .button("Non-ground")
+                        .on_hover_text("Every class except 2 Ground")
+                        .clicked()
+                    {
                         self.from = classes.iter().copied().filter(|&c| c != 2).collect();
                         self.from.sort_unstable();
                     }
@@ -528,13 +602,21 @@ impl App {
     /// The shape buttons of the Classify tool. In the profile, "Outline" is the line.
     fn shape_picker(&mut self, ui: &mut egui::Ui) {
         for s in crate::shapes::Shape::ALL {
-            let label = if s == crate::shapes::Shape::Outline && self.view == View::Profile { "Line" } else { s.label() };
+            let label = if s == crate::shapes::Shape::Outline && self.view == View::Profile {
+                "Line"
+            } else {
+                s.label()
+            };
             let tip = if s == crate::shapes::Shape::Outline && self.view == View::Profile {
                 "Draw a line, then classify the points above or below it"
             } else {
                 s.tip()
             };
-            if ui.selectable_value(&mut self.shape, s, label).on_hover_text(tip).clicked() {
+            if ui
+                .selectable_value(&mut self.shape, s, label)
+                .on_hover_text(tip)
+                .clicked()
+            {
                 self.shape_drag = None;
                 self.brush_path.clear();
             }
@@ -555,12 +637,26 @@ impl App {
         self.shape_picker(ui);
         if self.shape.uses_brush_size() {
             ui.label("Size");
-            if ui.add(egui::Button::new("-").min_size(egui::vec2(24.0, 0.0))).on_hover_text("Smaller ([)").clicked() {
+            if ui
+                .add(egui::Button::new("-").min_size(egui::vec2(24.0, 0.0)))
+                .on_hover_text("Smaller ([)")
+                .clicked()
+            {
                 self.brush_px = (self.brush_px - 4.0).max(2.0);
             }
-            ui.add(egui::DragValue::new(&mut self.brush_px).speed(0.0).range(2.0..=300.0).max_decimals(0).suffix(" px"))
-                .on_hover_text("Radius on the screen. Click to type a size.");
-            if ui.add(egui::Button::new("+").min_size(egui::vec2(24.0, 0.0))).on_hover_text("Larger (])").clicked() {
+            ui.add(
+                egui::DragValue::new(&mut self.brush_px)
+                    .speed(0.0)
+                    .range(2.0..=300.0)
+                    .max_decimals(0)
+                    .suffix(" px"),
+            )
+            .on_hover_text("Radius on the screen. Click to type a size.");
+            if ui
+                .add(egui::Button::new("+").min_size(egui::vec2(24.0, 0.0)))
+                .on_hover_text("Larger (])")
+                .clicked()
+            {
                 self.brush_px = (self.brush_px + 4.0).min(300.0);
             }
             ui.checkbox(&mut self.auto_apply, "Apply on release")
@@ -593,7 +689,10 @@ impl App {
         ui.separator();
         let count = self.selection_count();
         if ui
-            .add_enabled(count > 0, egui::Button::new(format!("Apply to {} points", group(count as u64))))
+            .add_enabled(
+                count > 0,
+                egui::Button::new(format!("Apply to {} points", group(count as u64))),
+            )
             .on_hover_text("Enter")
             .clicked()
         {
@@ -608,7 +707,11 @@ impl App {
     fn area_options(&mut self, ui: &mut egui::Ui) {
         if !self.crop_draft.is_empty() {
             ui.label(format!("{} corners placed", self.crop_draft.len()));
-            if ui.add_enabled(self.crop_draft.len() >= 3, egui::Button::new("Finish")).on_hover_text("Enter").clicked() {
+            if ui
+                .add_enabled(self.crop_draft.len() >= 3, egui::Button::new("Finish"))
+                .on_hover_text("Enter")
+                .clicked()
+            {
                 self.finish_new_crop();
             }
             if ui.button("Cancel").on_hover_text("Esc").clicked() {
@@ -618,7 +721,8 @@ impl App {
         }
         use crate::shapes::{AreaShape, offset_polygon};
         for s in AreaShape::ALL {
-            ui.selectable_value(&mut self.area_shape, s, s.label()).on_hover_text(s.tip());
+            ui.selectable_value(&mut self.area_shape, s, s.label())
+                .on_hover_text(s.tip());
         }
         ui.separator();
         let oz = self.cloud.as_ref().map_or(0.0, |c| c.origin[2]);
@@ -638,34 +742,74 @@ impl App {
             }
             Some(c) => {
                 // Which points to show: inside the box, outside it, or everything.
-                let mut mode = if !c.on { 0 } else if c.invert { 2 } else { 1 };
+                let mut mode = if !c.on {
+                    0
+                } else if c.invert {
+                    2
+                } else {
+                    1
+                };
                 ui.label("Show");
-                ui.selectable_value(&mut mode, 1, "Inside").on_hover_text("Only the points inside the box");
-                ui.selectable_value(&mut mode, 2, "Outside").on_hover_text("Everything except the points inside the box");
-                ui.selectable_value(&mut mode, 0, "All").on_hover_text("Keep the box but show every point");
+                ui.selectable_value(&mut mode, 1, "Inside")
+                    .on_hover_text("Only the points inside the box");
+                ui.selectable_value(&mut mode, 2, "Outside")
+                    .on_hover_text("Everything except the points inside the box");
+                ui.selectable_value(&mut mode, 0, "All")
+                    .on_hover_text("Keep the box but show every point");
                 c.on = mode != 0;
                 c.invert = mode == 2;
                 ui.separator();
                 ui.label("Elevation");
                 let mut lo = c.zmin as f64 + oz;
                 let mut hi = c.zmax as f64 + oz;
-                if ui.add(egui::DragValue::new(&mut lo).speed(0.5)).on_hover_text("Bottom of the box").changed() {
+                if ui
+                    .add(egui::DragValue::new(&mut lo).speed(0.5))
+                    .on_hover_text("Bottom of the box")
+                    .changed()
+                {
                     c.zmin = (lo - oz) as f32;
                 }
                 ui.label("to");
-                if ui.add(egui::DragValue::new(&mut hi).speed(0.5)).on_hover_text("Top of the box").changed() {
+                if ui
+                    .add(egui::DragValue::new(&mut hi).speed(0.5))
+                    .on_hover_text("Top of the box")
+                    .changed()
+                {
                     c.zmax = (hi - oz) as f32;
                 }
-                refit = ui.button("Fit to points").on_hover_text("Set the box height from the points inside").clicked();
-                full_height = ui.button("Full height").on_hover_text("Stretch the box from the lowest to the highest point of the tile").clicked();
+                refit = ui
+                    .button("Fit to points")
+                    .on_hover_text("Set the box height from the points inside")
+                    .clicked();
+                full_height = ui
+                    .button("Full height")
+                    .on_hover_text(
+                        "Stretch the box from the lowest to the highest point of the tile",
+                    )
+                    .clicked();
                 ui.separator();
                 ui.label("Margin");
-                ui.add(egui::DragValue::new(&mut self.area_margin).speed(0.0).range(0.1..=10000.0).max_decimals(1))
-                    .on_hover_text("How far Grow and Shrink move the edges, in map units. Click to type.");
-                if ui.button("Grow").on_hover_text("Move every edge outward by the margin").clicked() {
+                ui.add(
+                    egui::DragValue::new(&mut self.area_margin)
+                        .speed(0.0)
+                        .range(0.1..=10000.0)
+                        .max_decimals(1),
+                )
+                .on_hover_text(
+                    "How far Grow and Shrink move the edges, in map units. Click to type.",
+                );
+                if ui
+                    .button("Grow")
+                    .on_hover_text("Move every edge outward by the margin")
+                    .clicked()
+                {
                     grow = Some(self.area_margin);
                 }
-                if ui.button("Shrink").on_hover_text("Move every edge inward by the margin").clicked() {
+                if ui
+                    .button("Shrink")
+                    .on_hover_text("Move every edge inward by the margin")
+                    .clicked()
+                {
                     grow = Some(-self.area_margin);
                 }
                 ui.separator();
@@ -727,19 +871,32 @@ impl App {
         ui.separator();
         ui.label("Width:");
         ui.selectable_value(&mut self.width_mode, WidthMode::Click, "click to set")
-            .on_hover_text("After drawing the line, move the cursor to the width you want and click");
+            .on_hover_text(
+                "After drawing the line, move the cursor to the width you want and click",
+            );
         ui.selectable_value(&mut self.width_mode, WidthMode::Fixed, "fixed")
             .on_hover_text("Use the half-width number");
         if self.width_mode == WidthMode::Fixed {
-            ui.add(egui::DragValue::new(&mut self.half_width).speed(0.1).range(0.1..=500.0).suffix(" each side"));
+            ui.add(
+                egui::DragValue::new(&mut self.half_width)
+                    .speed(0.1)
+                    .range(0.1..=500.0)
+                    .suffix(" each side"),
+            );
         }
         ui.separator();
-        if ui.add_enabled(self.section_line.is_some(), egui::Button::new("Clear line")).clicked() {
+        if ui
+            .add_enabled(self.section_line.is_some(), egui::Button::new("Clear line"))
+            .clicked()
+        {
             self.section_line = None;
             self.awaiting_width = false;
         }
         if ui
-            .add_enabled(self.section_line.is_some(), egui::Button::new("Open profile"))
+            .add_enabled(
+                self.section_line.is_some(),
+                egui::Button::new("Open profile"),
+            )
             .clicked()
         {
             req.action = Some(Action::MakeProfile);
@@ -748,44 +905,53 @@ impl App {
 
     /// Tool buttons down the left edge.
     pub fn tool_rail(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::left("tool_rail").resizable(false).exact_size(100.0).show(ui, |ui| {
-            ui.add_space(4.0);
-            for &tool in tools_for(self.view) {
-                let selected = self.tool == tool;
-                let text = RichText::new(format!("{}  {}", tool.label(), tool.key()));
+        egui::Panel::left("tool_rail")
+            .resizable(false)
+            .exact_size(100.0)
+            .show(ui, |ui| {
+                ui.add_space(4.0);
+                for &tool in tools_for(self.view) {
+                    let selected = self.tool == tool;
+                    let text = RichText::new(format!("{}  {}", tool.label(), tool.key()));
+                    if ui
+                        .add_sized([88.0, 32.0], egui::Button::new(text).selected(selected))
+                        .on_hover_text(format!("{} ({})", tool.tip(), tool.key()))
+                        .clicked()
+                    {
+                        self.set_tool(tool);
+                    }
+                }
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
                 if ui
-                    .add_sized([88.0, 32.0], egui::Button::new(text).selected(selected))
-                    .on_hover_text(format!("{} ({})", tool.tip(), tool.key()))
+                    .add_sized(
+                        [88.0, 32.0],
+                        egui::Button::new("Imagery  B").selected(self.imagery.open),
+                    )
+                    .on_hover_text("Background imagery from a web service, clipped and cached (B)")
                     .clicked()
                 {
-                    self.set_tool(tool);
+                    self.imagery.open = !self.imagery.open;
                 }
-            }
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(4.0);
-            if ui
-                .add_sized([88.0, 32.0], egui::Button::new("Imagery  B").selected(self.imagery.open))
-                .on_hover_text("Background imagery from a web service, clipped and cached (B)")
-                .clicked()
-            {
-                self.imagery.open = !self.imagery.open;
-            }
-            if ui
-                .add_sized([88.0, 32.0], egui::Button::new("Points  P").selected(self.points_open))
-                .on_hover_text("Turn classes on and off (P)")
-                .clicked()
-            {
-                self.points_open = !self.points_open;
-            }
-            if ui
-                .add_sized([88.0, 32.0], egui::Button::new("Help  F1"))
-                .on_hover_text("Keyboard shortcuts")
-                .clicked()
-            {
-                self.show_help = true;
-            }
-        });
+                if ui
+                    .add_sized(
+                        [88.0, 32.0],
+                        egui::Button::new("Points  P").selected(self.points_open),
+                    )
+                    .on_hover_text("Turn classes on and off (P)")
+                    .clicked()
+                {
+                    self.points_open = !self.points_open;
+                }
+                if ui
+                    .add_sized([88.0, 32.0], egui::Button::new("Help  F1"))
+                    .on_hover_text("Keyboard shortcuts")
+                    .clicked()
+                {
+                    self.show_help = true;
+                }
+            });
     }
 
     /// What to do next, given the active tool and what has been drawn.
@@ -807,24 +973,36 @@ impl App {
             (View::Scene | View::Plan, Tool::Section) => {
                 "Drag the cut to move it, or an end to adjust it   Left/Right: rotate   Up/Down: slide   Drag elsewhere: redraw"
             }
-            (_, Tool::Identify) => "Click a point: show its attributes   Drag: move the view   Esc: clear",
+            (_, Tool::Identify) => {
+                "Click a point: show its attributes   Drag: move the view   Esc: clear"
+            }
             (View::Plan, Tool::Area) if self.crop_draft.is_empty() => {
                 "Drag a rectangle, or click corners   Enter or double-click: close the area"
             }
             (View::Scene, Tool::Area) if self.crop_draft.is_empty() => {
                 "Click corners on the points   Enter or double-click: close the area"
             }
-            (_, Tool::Area) => "Click more corners   Backspace: remove the last   Enter or double-click: close   Esc: cancel",
-            (View::Scene | View::Plan | View::Profile, Tool::Classify) if self.shape != crate::shapes::Shape::Outline && self.shape.uses_brush_size() => {
+            (_, Tool::Area) => {
+                "Click more corners   Backspace: remove the last   Enter or double-click: close   Esc: cancel"
+            }
+            (View::Scene | View::Plan | View::Profile, Tool::Classify)
+                if self.shape != crate::shapes::Shape::Outline && self.shape.uses_brush_size() =>
+            {
                 "Brush or stamp: paint or click over the points   [ and ]: size   Shift or Space + drag: pan   Alt + drag: orbit (3D)   Esc: clear"
             }
-            (View::Scene | View::Plan | View::Profile, Tool::Classify) if self.shape != crate::shapes::Shape::Outline => {
+            (View::Scene | View::Plan | View::Profile, Tool::Classify)
+                if self.shape != crate::shapes::Shape::Outline =>
+            {
                 "Drag to draw the shape   Enter: apply   Shift or Space + drag: pan   Alt + drag: orbit (3D)   Esc: clear"
             }
-            (View::Plan, Tool::Classify) if self.cls_draft.is_empty() && self.selection.is_empty() => {
+            (View::Plan, Tool::Classify)
+                if self.cls_draft.is_empty() && self.selection.is_empty() =>
+            {
                 "Drag a rectangle, or click corners, around the points to change   Enter or double-click: close"
             }
-            (View::Scene, Tool::Classify) if self.cls_draft.is_empty() && self.selection.is_empty() => {
+            (View::Scene, Tool::Classify)
+                if self.cls_draft.is_empty() && self.selection.is_empty() =>
+            {
                 "Click corners around the points to change   Enter or double-click: close"
             }
             (View::Scene | View::Plan, Tool::Classify) if !self.cls_draft.is_empty() => {
@@ -868,8 +1046,13 @@ impl App {
             {
                 self.point_size = (self.point_size - 0.5).max(1.0);
             }
-            ui.add(egui::DragValue::new(&mut self.point_size).speed(0.0).range(1.0..=12.0).max_decimals(1))
-                .on_hover_text("Click to type a size, 1 to 12");
+            ui.add(
+                egui::DragValue::new(&mut self.point_size)
+                    .speed(0.0)
+                    .range(1.0..=12.0)
+                    .max_decimals(1),
+            )
+            .on_hover_text("Click to type a size, 1 to 12");
             if ui
                 .add(egui::Button::new("+").min_size(egui::vec2(24.0, 0.0)))
                 .on_hover_text("Larger")
@@ -882,10 +1065,15 @@ impl App {
 
     /// A small stacked-layers icon in the top left corner of a map pane; opens the Layers window.
     pub fn layers_icon(&mut self, ui: &mut egui::Ui, pane: egui::Rect) {
-        let rect = egui::Rect::from_min_size(pane.min + egui::vec2(10.0, 10.0), egui::vec2(34.0, 34.0));
+        let rect =
+            egui::Rect::from_min_size(pane.min + egui::vec2(10.0, 10.0), egui::vec2(34.0, 34.0));
         self.layers_anchor = egui::pos2(rect.min.x, rect.max.y + 6.0);
         let resp = ui
-            .interact(rect, ui.scope_id().with("layers_icon"), egui::Sense::click())
+            .interact(
+                rect,
+                ui.scope_id().with("layers_icon"),
+                egui::Sense::click(),
+            )
             .on_hover_text("Layers: turn points and imagery on and off (L)");
         if resp.clicked() {
             self.layers_open = !self.layers_open;
@@ -899,7 +1087,12 @@ impl App {
         };
         let p = ui.painter();
         p.rect_filled(rect, 6.0, fill);
-        p.rect_stroke(rect, 6.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Inside);
+        p.rect_stroke(
+            rect,
+            6.0,
+            egui::Stroke::new(1.0, Color32::from_gray(90)),
+            egui::StrokeKind::Inside,
+        );
         // Three stacked diamonds, like the usual "layers" glyph.
         let c = rect.center();
         let ink = Color32::from_gray(225);
@@ -912,7 +1105,11 @@ impl App {
                 top + egui::vec2(-10.0, 5.0),
             ];
             if k == 2 {
-                p.add(egui::Shape::convex_polygon(pts, ink, egui::Stroke::new(1.0, ink)));
+                p.add(egui::Shape::convex_polygon(
+                    pts,
+                    ink,
+                    egui::Stroke::new(1.0, ink),
+                ));
             } else {
                 p.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.5, ink)));
             }
@@ -931,30 +1128,46 @@ impl App {
         } else {
             self.layers_anchor
         };
-        egui::Window::new("Layers").open(&mut open).pivot(egui::Align2::LEFT_TOP).fixed_pos(anchor).resizable(false).show(ctx, |ui| {
-            ui.checkbox(&mut self.imagery.show_points, "Points")
-                .on_hover_text("Plan and 3D views");
-            ui.add_enabled_ui(has_image, |ui| {
-                ui.checkbox(&mut self.imagery.show_plan, "Imagery in plan");
-                ui.checkbox(&mut self.imagery.show_3d, "Imagery in 3D");
+        egui::Window::new("Layers")
+            .open(&mut open)
+            .pivot(egui::Align2::LEFT_TOP)
+            .fixed_pos(anchor)
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.checkbox(&mut self.imagery.show_points, "Points")
+                    .on_hover_text("Plan and 3D views");
+                ui.add_enabled_ui(has_image, |ui| {
+                    ui.checkbox(&mut self.imagery.show_plan, "Imagery in plan");
+                    ui.checkbox(&mut self.imagery.show_3d, "Imagery in 3D");
+                    ui.horizontal(|ui| {
+                        ui.label("Opacity");
+                        ui.add(
+                            egui::Slider::new(&mut self.imagery.opacity, 0.0..=1.0)
+                                .show_value(true),
+                        );
+                    });
+                });
+                if !has_image {
+                    ui.weak("No imagery loaded. Press B to add some.");
+                }
+                ui.separator();
                 ui.horizontal(|ui| {
-                    ui.label("Opacity");
-                    ui.add(egui::Slider::new(&mut self.imagery.opacity, 0.0..=1.0).show_value(true));
+                    if ui
+                        .button("Classes...")
+                        .on_hover_text("Turn individual classes on and off (P)")
+                        .clicked()
+                    {
+                        self.points_open = true;
+                    }
+                    if ui
+                        .button("Imagery...")
+                        .on_hover_text("Choose the imagery source (B)")
+                        .clicked()
+                    {
+                        self.imagery.open = true;
+                    }
                 });
             });
-            if !has_image {
-                ui.weak("No imagery loaded. Press B to add some.");
-            }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if ui.button("Classes...").on_hover_text("Turn individual classes on and off (P)").clicked() {
-                    self.points_open = true;
-                }
-                if ui.button("Imagery...").on_hover_text("Choose the imagery source (B)").clicked() {
-                    self.imagery.open = true;
-                }
-            });
-        });
         self.layers_open = open;
     }
 
@@ -965,102 +1178,141 @@ impl App {
             return;
         }
         let mut open = self.points_open;
-        egui::Window::new("Points").open(&mut open).default_pos([120.0, 120.0]).resizable(false).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("All on").clicked() {
-                    self.imagery.hidden = [false; 256];
-                }
-                if ui.button("All off").clicked() {
-                    for &(c, _) in &self.class_counts {
-                        self.imagery.hidden[c as usize] = true;
+        egui::Window::new("Points")
+            .open(&mut open)
+            .default_pos([120.0, 120.0])
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("All on").clicked() {
+                        self.imagery.hidden = [false; 256];
                     }
-                }
-                if ui.button("Hide ground").on_hover_text("Class 2").clicked() {
-                    self.imagery.hidden[2] = true;
-                }
-            });
-            self.point_size_control(ui);
-            let has_rgb = self.cloud.as_ref().is_some_and(|c| c.has_rgb());
-            let mut rgb = self.use_rgb();
-            ui.horizontal(|ui| {
-                ui.label("Color by");
-                ui.selectable_value(&mut rgb, false, "Class");
-                ui.add_enabled_ui(has_rgb, |ui| {
-                    ui.selectable_value(&mut rgb, true, "RGB")
-                        .on_hover_text("The color stored in the file, such as from aerial photos")
-                        .on_disabled_hover_text("This file has no RGB colors");
+                    if ui.button("All off").clicked() {
+                        for &(c, _) in &self.class_counts {
+                            self.imagery.hidden[c as usize] = true;
+                        }
+                    }
+                    if ui.button("Hide ground").on_hover_text("Class 2").clicked() {
+                        self.imagery.hidden[2] = true;
+                    }
                 });
-            });
-            if rgb != self.use_rgb() {
-                self.color_rgb = rgb;
-            }
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut self.edl, "Eye-dome lighting").on_hover_text(
+                self.point_size_control(ui);
+                let has_rgb = self.cloud.as_ref().is_some_and(|c| c.has_rgb());
+                let mut rgb = self.use_rgb();
+                ui.horizontal(|ui| {
+                    ui.label("Color by");
+                    ui.selectable_value(&mut rgb, false, "Class");
+                    ui.add_enabled_ui(has_rgb, |ui| {
+                        ui.selectable_value(&mut rgb, true, "RGB")
+                            .on_hover_text(
+                                "The color stored in the file, such as from aerial photos",
+                            )
+                            .on_disabled_hover_text("This file has no RGB colors");
+                    });
+                });
+                if rgb != self.use_rgb() {
+                    self.color_rgb = rgb;
+                }
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.edl, "Eye-dome lighting").on_hover_text(
                     "Shades the 3D view by depth, so shapes stand out without relying on color",
                 );
-                if self.edl {
-                    ui.add(egui::Slider::new(&mut self.edl_strength, 0.05..=2.0).show_value(false))
+                    if self.edl {
+                        ui.add(
+                            egui::Slider::new(&mut self.edl_strength, 0.05..=2.0).show_value(false),
+                        )
                         .on_hover_text("Strength");
-                }
-            });
-            ui.separator();
-            if self.class_counts.is_empty() {
-                ui.weak("Open a file to list its classes");
-            }
-            let mut only: Option<u8> = None;
-            egui::Grid::new("points_grid").num_columns(4).spacing([10.0, 4.0]).show(ui, |ui| {
-                for &(class, n) in &self.class_counts {
-                    let [r, g, b] = self.classes.color(class);
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-                    ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(r, g, b));
-                    let mut visible = !self.imagery.hidden[class as usize];
-                    if ui.checkbox(&mut visible, self.classes.label(class)).changed() {
-                        self.imagery.hidden[class as usize] = !visible;
                     }
-                    ui.weak(group(n as u64));
-                    if ui.small_button("only").on_hover_text("Show just this class").clicked() {
-                        only = Some(class);
-                    }
-                    ui.end_row();
+                });
+                ui.separator();
+                if self.class_counts.is_empty() {
+                    ui.weak("Open a file to list its classes");
                 }
-            });
-            if let Some(keep) = only {
-                for &(c, _) in &self.class_counts {
-                    self.imagery.hidden[c as usize] = c != keep;
-                }
-            }
-            ui.separator();
-            egui::CollapsingHeader::new(RichText::new("Exclude flagged points").strong()).default_open(false).show(ui, |ui| {
-            for (bit, idx, name, tip) in [
-                (FLAG_OVERLAP, 3usize, "Overlap", "The overlap flag (LAS 1.4), or class 12 in older files"),
-                (FLAG_WITHHELD, 2, "Withheld", "Points marked as deleted"),
-                (FLAG_SYNTHETIC, 0, "Synthetic", "Points not from the lidar collection itself"),
-                (FLAG_KEY_POINT, 1, "Key-point", "Points marked as model key-points"),
-            ] {
-                let n = self.flag_counts[idx];
-                let mut on = self.exclude_flags & bit != 0;
-                if ui
-                    .checkbox(&mut on, format!("{name}  ({})", group(n as u64)))
-                    .on_hover_text(tip)
-                    .changed()
-                {
-                    if on {
-                        self.exclude_flags |= bit;
-                    } else {
-                        self.exclude_flags &= !bit;
+                let mut only: Option<u8> = None;
+                egui::Grid::new("points_grid")
+                    .num_columns(4)
+                    .spacing([10.0, 4.0])
+                    .show(ui, |ui| {
+                        for &(class, n) in &self.class_counts {
+                            let [r, g, b] = self.classes.color(class);
+                            let (rect, _) = ui
+                                .allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                            ui.painter()
+                                .rect_filled(rect, 2.0, Color32::from_rgb(r, g, b));
+                            let mut visible = !self.imagery.hidden[class as usize];
+                            if ui
+                                .checkbox(&mut visible, self.classes.label(class))
+                                .changed()
+                            {
+                                self.imagery.hidden[class as usize] = !visible;
+                            }
+                            ui.weak(group(n as u64));
+                            if ui
+                                .small_button("only")
+                                .on_hover_text("Show just this class")
+                                .clicked()
+                            {
+                                only = Some(class);
+                            }
+                            ui.end_row();
+                        }
+                    });
+                if let Some(keep) = only {
+                    for &(c, _) in &self.class_counts {
+                        self.imagery.hidden[c as usize] = c != keep;
                     }
                 }
-            }
+                ui.separator();
+                egui::CollapsingHeader::new(RichText::new("Exclude flagged points").strong())
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        for (bit, idx, name, tip) in [
+                            (
+                                FLAG_OVERLAP,
+                                3usize,
+                                "Overlap",
+                                "The overlap flag (LAS 1.4), or class 12 in older files",
+                            ),
+                            (FLAG_WITHHELD, 2, "Withheld", "Points marked as deleted"),
+                            (
+                                FLAG_SYNTHETIC,
+                                0,
+                                "Synthetic",
+                                "Points not from the lidar collection itself",
+                            ),
+                            (
+                                FLAG_KEY_POINT,
+                                1,
+                                "Key-point",
+                                "Points marked as model key-points",
+                            ),
+                        ] {
+                            let n = self.flag_counts[idx];
+                            let mut on = self.exclude_flags & bit != 0;
+                            if ui
+                                .checkbox(&mut on, format!("{name}  ({})", group(n as u64)))
+                                .on_hover_text(tip)
+                                .changed()
+                            {
+                                if on {
+                                    self.exclude_flags |= bit;
+                                } else {
+                                    self.exclude_flags &= !bit;
+                                }
+                            }
+                        }
+                    });
+                ui.weak("Applies to the 3D, plan and profile views, and to what Apply can change.");
             });
-            ui.weak("Applies to the 3D, plan and profile views, and to what Apply can change.");
-        });
         self.points_open = open;
     }
 
     /// All attributes of the clicked point.
     pub fn identify_window(&mut self, ctx: &egui::Context) {
         let Some(id) = &self.identified else { return };
-        let (Some(cloud), index) = (&self.cloud, id.index) else { return };
+        let (Some(cloud), index) = (&self.cloud, id.index) else {
+            return;
+        };
         let class = cloud.classes[index];
         let mut rows: Vec<(String, String)> = Vec::new();
         match &id.info {
@@ -1070,15 +1322,26 @@ impl App {
                 rows.push(("Z".into(), format!("{:.3}", i.z)));
                 let mut c = self.classes.label(class);
                 if class != i.class_on_disk {
-                    c.push_str(&format!("   (file has {}; unsaved change)", self.classes.label(i.class_on_disk)));
+                    c.push_str(&format!(
+                        "   (file has {}; unsaved change)",
+                        self.classes.label(i.class_on_disk)
+                    ));
                 }
                 rows.push(("Class".into(), c));
                 rows.push(("Intensity".into(), i.intensity.to_string()));
-                rows.push(("Return".into(), format!("{} of {}", i.return_number, i.number_of_returns)));
+                rows.push((
+                    "Return".into(),
+                    format!("{} of {}", i.return_number, i.number_of_returns),
+                ));
                 rows.push(("Scan angle".into(), format!("{:.1}\u{b0}", i.scan_angle)));
                 rows.push((
                     "Scan direction".into(),
-                    if i.scan_direction_right { "left to right" } else { "right to left" }.into(),
+                    if i.scan_direction_right {
+                        "left to right"
+                    } else {
+                        "right to left"
+                    }
+                    .into(),
                 ));
                 if i.edge_of_flight_line {
                     rows.push(("Edge of flight line".into(), "yes".into()));
@@ -1126,26 +1389,45 @@ impl App {
         let mut copy = false;
         let mut oblique = false;
         let spot = [cloud.positions[index][0], cloud.positions[index][1]];
-        egui::Window::new("Identify").open(&mut open).default_pos([ctx.content_rect().right() - 330.0, 110.0]).resizable(false).show(ctx, |ui| {
-            ui.label(RichText::new(format!("Point {}", group(index as u64))).strong().color(ACCENT));
-            ui.add_space(2.0);
-            egui::Grid::new("identify_grid").num_columns(2).spacing([16.0, 3.0]).show(ui, |ui| {
-                for (k, v) in &rows {
-                    ui.weak(k);
-                    ui.monospace(v);
-                    ui.end_row();
-                }
+        egui::Window::new("Identify")
+            .open(&mut open)
+            .default_pos([ctx.content_rect().right() - 330.0, 110.0])
+            .resizable(false)
+            .show(ctx, |ui| {
+                ui.label(
+                    RichText::new(format!("Point {}", group(index as u64)))
+                        .strong()
+                        .color(ACCENT),
+                );
+                ui.add_space(2.0);
+                egui::Grid::new("identify_grid")
+                    .num_columns(2)
+                    .spacing([16.0, 3.0])
+                    .show(ui, |ui| {
+                        for (k, v) in &rows {
+                            ui.weak(k);
+                            ui.monospace(v);
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .button("Copy")
+                        .on_hover_text("Copy these values to the clipboard")
+                        .clicked()
+                    {
+                        copy = true;
+                    }
+                    if ui
+                        .button("Oblique viewer")
+                        .on_hover_text("Open the oblique viewer at this point (O over any spot)")
+                        .clicked()
+                    {
+                        oblique = true;
+                    }
+                });
             });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                if ui.button("Copy").on_hover_text("Copy these values to the clipboard").clicked() {
-                    copy = true;
-                }
-                if ui.button("Oblique viewer").on_hover_text("Open the oblique viewer at this point (O over any spot)").clicked() {
-                    oblique = true;
-                }
-            });
-        });
         if copy {
             ctx.copy_text(text);
         }

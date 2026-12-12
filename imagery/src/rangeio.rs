@@ -57,7 +57,9 @@ fn http_range(url: &str, start: u64, end: u64) -> Result<(Vec<u8>, u64), Error> 
         ));
     }
     if status != 206 {
-        return Err(Error::Service(format!("server returned HTTP {status} for {url}")));
+        return Err(Error::Service(format!(
+            "server returned HTTP {status} for {url}"
+        )));
     }
     let total = resp
         .headers()
@@ -79,7 +81,11 @@ impl Shared {
     /// Open (or reuse) a remote file. With `cache`, blocks are also stored on disk.
     pub(crate) fn open(url: &str, cache: Option<&Cache>) -> Result<Arc<Shared>, Error> {
         let disk = cache.map(|c| c.dir.clone());
-        let reg_key = format!("{url}|{}", disk.as_ref().map_or(String::new(), |d| d.display().to_string()));
+        let reg_key = format!(
+            "{url}|{}",
+            disk.as_ref()
+                .map_or(String::new(), |d| d.display().to_string())
+        );
         if let Some(s) = registry().lock().unwrap().get(&reg_key) {
             return Ok(s.clone());
         }
@@ -102,7 +108,13 @@ impl Shared {
                 (total, Some(bytes))
             }
         };
-        let shared = Arc::new(Shared { url: url.to_string(), key, len, disk, mem: Mutex::new(Mem::default()) });
+        let shared = Arc::new(Shared {
+            url: url.to_string(),
+            key,
+            len,
+            disk,
+            mem: Mutex::new(Mem::default()),
+        });
         if let Some(bytes) = first {
             shared.store(0, bytes);
         }
@@ -115,7 +127,9 @@ impl Shared {
     }
 
     fn block_path(&self, idx: u64) -> Option<PathBuf> {
-        self.disk.as_ref().map(|d| d.join(format!("{}_{idx}.blk", self.key)))
+        self.disk
+            .as_ref()
+            .map(|d| d.join(format!("{}_{idx}.blk", self.key)))
     }
 
     fn expected_len(&self, idx: u64) -> u64 {
@@ -167,7 +181,9 @@ impl Shared {
         let start = idx * BLOCK;
         let (bytes, total) = http_range(&self.url, start, start + want - 1)?;
         if total != self.len || bytes.len() as u64 != want {
-            return Err(Error::Service("the remote file changed while it was being read".into()));
+            return Err(Error::Service(
+                "the remote file changed while it was being read".into(),
+            ));
         }
         Ok(self.store(idx, bytes))
     }
@@ -175,7 +191,11 @@ impl Shared {
     /// Fetch many blocks at once (in parallel), so a window needing dozens of tiles
     /// does not pay one round trip after another. Errors surface later, on read.
     pub(crate) fn prefetch(&self, blocks: &[u64]) {
-        let mut todo: Vec<u64> = blocks.iter().copied().filter(|&b| b * BLOCK < self.len).collect();
+        let mut todo: Vec<u64> = blocks
+            .iter()
+            .copied()
+            .filter(|&b| b * BLOCK < self.len)
+            .collect();
         todo.sort_unstable();
         todo.dedup();
         todo.retain(|b| !self.mem.lock().unwrap().map.contains_key(b));
@@ -185,15 +205,17 @@ impl Shared {
         let next = Mutex::new(0usize);
         std::thread::scope(|s| {
             for _ in 0..PREFETCH_WORKERS.min(todo.len()) {
-                s.spawn(|| loop {
-                    let k = {
-                        let mut n = next.lock().unwrap();
-                        let k = *n;
-                        *n += 1;
-                        k
-                    };
-                    let Some(&idx) = todo.get(k) else { break };
-                    let _ = self.block(idx);
+                s.spawn(|| {
+                    loop {
+                        let k = {
+                            let mut n = next.lock().unwrap();
+                            let k = *n;
+                            *n += 1;
+                            k
+                        };
+                        let Some(&idx) = todo.get(k) else { break };
+                        let _ = self.block(idx);
+                    }
                 });
             }
         });
@@ -239,7 +261,10 @@ impl Seek for RangeReader {
                 self.pos = p;
                 Ok(p)
             }
-            None => Err(io::Error::new(io::ErrorKind::InvalidInput, "seek before the start of the file")),
+            None => Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "seek before the start of the file",
+            )),
         }
     }
 }
@@ -275,7 +300,8 @@ pub(crate) mod test_server {
                     rq.fetch_add(1, Ordering::SeqCst);
                     let range = req.lines().find_map(|l| {
                         let l = l.to_ascii_lowercase();
-                        l.strip_prefix("range: bytes=").map(|r| r.trim().to_string())
+                        l.strip_prefix("range: bytes=")
+                            .map(|r| r.trim().to_string())
                     });
                     let (status, body, extra) = match (ranges, range) {
                         (true, Some(r)) => {
@@ -301,7 +327,11 @@ pub(crate) mod test_server {
                 });
             }
         });
-        Server { url: format!("http://127.0.0.1:{port}/file.bin"), requests, bytes_sent }
+        Server {
+            url: format!("http://127.0.0.1:{port}/file.bin"),
+            requests,
+            bytes_sent,
+        }
     }
 }
 
@@ -362,7 +392,10 @@ mod tests {
             assert_eq!(all, bytes);
             // The server (and this process's memory cache) go away.
             let url = srv.url.clone();
-            registry().lock().unwrap().retain(|k, _| !k.starts_with(&url));
+            registry()
+                .lock()
+                .unwrap()
+                .retain(|k, _| !k.starts_with(&url));
             // Keep the URL for the second part by leaking it into the dir name.
             std::fs::write(dir.join("url.txt"), url).unwrap();
         }

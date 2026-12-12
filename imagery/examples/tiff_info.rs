@@ -24,12 +24,32 @@ fn main() {
             }
         };
         let (w, h) = d.dimensions().unwrap();
-        println!("  {w} x {h} px, {:?}, chunks {:?} of {:?}", d.colortype().unwrap(), d.get_chunk_type(), d.chunk_dimensions());
-        println!("  pixel scale   {:?}", d.get_tag_f64_vec(Tag::ModelPixelScaleTag).ok());
-        println!("  tiepoint      {:?}", d.get_tag_f64_vec(Tag::ModelTiepointTag).ok());
-        println!("  transformation {:?}", d.get_tag_f64_vec(Tag::ModelTransformationTag).ok());
-        println!("  geokeys       {:?}", d.get_tag_u16_vec(Tag::GeoKeyDirectoryTag).ok());
-        println!("  nodata        {:?}", d.get_tag_ascii_string(Tag::GdalNodata).ok());
+        println!(
+            "  {w} x {h} px, {:?}, chunks {:?} of {:?}",
+            d.colortype().unwrap(),
+            d.get_chunk_type(),
+            d.chunk_dimensions()
+        );
+        println!(
+            "  pixel scale   {:?}",
+            d.get_tag_f64_vec(Tag::ModelPixelScaleTag).ok()
+        );
+        println!(
+            "  tiepoint      {:?}",
+            d.get_tag_f64_vec(Tag::ModelTiepointTag).ok()
+        );
+        println!(
+            "  transformation {:?}",
+            d.get_tag_f64_vec(Tag::ModelTransformationTag).ok()
+        );
+        println!(
+            "  geokeys       {:?}",
+            d.get_tag_u16_vec(Tag::GeoKeyDirectoryTag).ok()
+        );
+        println!(
+            "  nodata        {:?}",
+            d.get_tag_ascii_string(Tag::GdalNodata).ok()
+        );
         let mut n = 1;
         while d.more_images() {
             d.next_image().unwrap();

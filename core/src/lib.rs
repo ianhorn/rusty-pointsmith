@@ -74,7 +74,20 @@ impl PointCloud {
         }
         let baseline = classes.clone();
         let flags = vec![0u8; classes.len()];
-        Self { origin, positions, classes, flags, rgb: Vec::new(), min, max, baseline, dirty: BTreeSet::new(), source: None, crs_epsg: None, crs_wkt: None }
+        Self {
+            origin,
+            positions,
+            classes,
+            flags,
+            rgb: Vec::new(),
+            min,
+            max,
+            baseline,
+            dirty: BTreeSet::new(),
+            source: None,
+            crs_epsg: None,
+            crs_wkt: None,
+        }
     }
 
     /// True if the file carried a color for every point.
@@ -111,7 +124,11 @@ impl PointCloud {
     /// Set the class of `indices`, returning a record that can undo it.
     /// Points already of class `new` are skipped.
     pub fn reclassify(&mut self, indices: &[u32], new: u8) -> EditRecord {
-        let mut rec = EditRecord { indices: Vec::new(), old: Vec::new(), new };
+        let mut rec = EditRecord {
+            indices: Vec::new(),
+            old: Vec::new(),
+            new,
+        };
         for &i in indices {
             let c = self.classes[i as usize];
             if c != new {
@@ -140,7 +157,10 @@ impl PointCloud {
     }
 
     fn edits(&self) -> Vec<(u32, u8)> {
-        self.dirty.iter().map(|&i| (i, self.classes[i as usize])).collect()
+        self.dirty
+            .iter()
+            .map(|&i| (i, self.classes[i as usize]))
+            .collect()
     }
 
     fn mark_saved(&mut self) -> usize {
@@ -160,7 +180,10 @@ impl PointCloud {
     /// Write changed classes into the source file. Returns how many points changed.
     /// LAS files are patched in place; LAZ files are decompressed and rewritten.
     pub fn save(&mut self) -> Result<usize, Error> {
-        let src = self.source.clone().ok_or_else(|| Error::Unsupported("no source file".into()))?;
+        let src = self
+            .source
+            .clone()
+            .ok_or_else(|| Error::Unsupported("no source file".into()))?;
         let edits = self.edits();
         if src.compressed() {
             if src.is_copc() {
@@ -185,9 +208,14 @@ impl PointCloud {
     /// anything else as LAS, so this also converts between the two.
     pub fn save_as(&mut self, dest: impl AsRef<Path>) -> Result<usize, Error> {
         let dest = dest.as_ref();
-        let src = self.source.clone().ok_or_else(|| Error::Unsupported("no source file".into()))?;
+        let src = self
+            .source
+            .clone()
+            .ok_or_else(|| Error::Unsupported("no source file".into()))?;
         let edits = self.edits();
-        let dest_is_laz = dest.extension().is_some_and(|e| e.eq_ignore_ascii_case("laz"));
+        let dest_is_laz = dest
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("laz"));
         if src.compressed() || dest_is_laz {
             src.rewrite(dest, &edits)?;
         } else {
@@ -212,7 +240,11 @@ impl PointCloud {
         let mut source = save::SourceInfo::read(path).ok();
         let mut reader = las::Reader::from_path(path)?;
         if let Some(s) = source.as_mut() {
-            s.copc = reader.header().vlrs().iter().any(|v| v.user_id.eq_ignore_ascii_case("copc"));
+            s.copc = reader
+                .header()
+                .vlrs()
+                .iter()
+                .any(|v| v.user_id.eq_ignore_ascii_case("copc"));
         }
         let header = reader.header().clone();
         let bounds = header.bounds();
@@ -228,7 +260,11 @@ impl PointCloud {
             .zip(data.y())
             .zip(data.z())
             .map(|((x, y), z)| {
-                [(x - origin[0]) as f32, (y - origin[1]) as f32, (z - origin[2]) as f32]
+                [
+                    (x - origin[0]) as f32,
+                    (y - origin[1]) as f32,
+                    (z - origin[2]) as f32,
+                ]
             })
             .collect();
         let classes: Vec<u8> = data.classification().collect();
@@ -258,9 +294,11 @@ impl PointCloud {
         cloud.flags = flags;
         cloud.rgb = read_rgb(&data);
         cloud.crs_epsg = header_epsg(&header);
-        cloud.crs_wkt = header
-            .get_wkt_crs_bytes()
-            .map(|b| String::from_utf8_lossy(b).trim_end_matches('\0').to_string());
+        cloud.crs_wkt = header.get_wkt_crs_bytes().map(|b| {
+            String::from_utf8_lossy(b)
+                .trim_end_matches('\0')
+                .to_string()
+        });
         Ok(cloud)
     }
 }
@@ -273,7 +311,13 @@ fn read_rgb(data: &las::PointData) -> Vec<[u8; 3]> {
         return Vec::new();
     }
     // Color follows the fixed fields: 20 bytes in the legacy formats (28 with GPS time), 30 in 6 and up.
-    let offset = if format.is_extended { 30 } else if format.has_gps_time { 28 } else { 20 };
+    let offset = if format.is_extended {
+        30
+    } else if format.has_gps_time {
+        28
+    } else {
+        20
+    };
     let (bytes, len) = (data.raw_bytes(), data.record_len());
     let n = bytes.len() / len;
     let at = |i: usize| -> [u16; 3] {
@@ -284,7 +328,11 @@ fn read_rgb(data: &las::PointData) -> Vec<[u8; 3]> {
     if (0..n).all(|i| at(i) == [0; 3]) {
         return Vec::new();
     }
-    let shift = if (0..n).any(|i| at(i).iter().any(|&c| c > 255)) { 8 } else { 0 };
+    let shift = if (0..n).any(|i| at(i).iter().any(|&c| c > 255)) {
+        8
+    } else {
+        0
+    };
     (0..n).map(|i| at(i).map(|c| (c >> shift) as u8)).collect()
 }
 
@@ -386,7 +434,13 @@ mod tests {
 
         let reloaded = PointCloud::load_las(&dst).unwrap();
         for i in 0..100 {
-            let expect = if [3, 4, 5, 90].contains(&i) { new_class } else if i % 2 == 0 { 2 } else { 6 };
+            let expect = if [3, 4, 5, 90].contains(&i) {
+                new_class
+            } else if i % 2 == 0 {
+                2
+            } else {
+                6
+            };
             assert_eq!(reloaded.classes[i], expect, "point {i}");
         }
         // Only class bytes differ between the files.
@@ -415,13 +469,22 @@ mod tests {
         cloud.reclassify(&[3, 4, 5, 90], new_class);
         assert_eq!(cloud.save().unwrap(), 4);
         assert_eq!(cloud.unsaved_count(), 0);
-        assert!(!dir.join(format!("pointsmith_core_laz_src_{format}.saving.laz")).exists());
+        assert!(
+            !dir.join(format!("pointsmith_core_laz_src_{format}.saving.laz"))
+                .exists()
+        );
 
         let reloaded = PointCloud::load_las(&src).unwrap();
         assert!(reloaded.source_is_compressed());
         assert_eq!(reloaded.positions, positions);
         for i in 0..100 {
-            let expect = if [3, 4, 5, 90].contains(&i) { new_class } else if i % 2 == 0 { 2 } else { 6 };
+            let expect = if [3, 4, 5, 90].contains(&i) {
+                new_class
+            } else if i % 2 == 0 {
+                2
+            } else {
+                6
+            };
             assert_eq!(reloaded.classes[i], expect, "point {i}");
         }
 
@@ -493,7 +556,8 @@ mod tests {
 
         // Legacy format 0: class 12 means overlap.
         let old = dir.join("pointsmith_core_flags_old.las");
-        let mut w = las::Writer::from_path(&old, las::Builder::default().into_header().unwrap()).unwrap();
+        let mut w =
+            las::Writer::from_path(&old, las::Builder::default().into_header().unwrap()).unwrap();
         for i in 0..20 {
             let mut p = las::Point::default();
             p.x = i as f64;
@@ -507,7 +571,11 @@ mod tests {
         c.save().unwrap();
         let cloud = PointCloud::load_las(&old).unwrap();
         for i in 0..20 {
-            assert_eq!(cloud.flags[i] & FLAG_OVERLAP != 0, i % 5 == 0, "legacy overlap at {i}");
+            assert_eq!(
+                cloud.flags[i] & FLAG_OVERLAP != 0,
+                i % 5 == 0,
+                "legacy overlap at {i}"
+            );
         }
     }
 
@@ -546,5 +614,10 @@ fn header_epsg(header: &las::Header) -> Option<u32> {
             return Some(code);
         }
     }
-    header.get_geotiff_crs().ok().flatten()?.get_projected_crs_geo_key_value().map(u32::from)
+    header
+        .get_geotiff_crs()
+        .ok()
+        .flatten()?
+        .get_projected_crs_geo_key_value()
+        .map(u32::from)
 }

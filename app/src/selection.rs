@@ -12,7 +12,9 @@ const MAX_CORNERS: usize = 64;
 impl App {
     /// Whether point `i` is hidden by the class list, the flag filter or the area box.
     pub(crate) fn point_hidden(&self, i: usize) -> bool {
-        let Some(cloud) = &self.cloud else { return true };
+        let Some(cloud) = &self.cloud else {
+            return true;
+        };
         self.imagery.hidden[cloud.classes[i] as usize]
             || cloud.flags[i] & self.exclude_flags != 0
             || self.outside_crop(cloud.positions[i])
@@ -44,9 +46,15 @@ impl App {
         if !active || ui.ctx().egui_wants_keyboard_input() {
             return;
         }
-        let (enter, backspace) =
-            ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Backspace)));
-        if (response.double_clicked_by(egui::PointerButton::Primary) || enter) && self.cls_draft.len() >= 3 {
+        let (enter, backspace) = ui.input(|i| {
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Backspace),
+            )
+        });
+        if (response.double_clicked_by(egui::PointerButton::Primary) || enter)
+            && self.cls_draft.len() >= 3
+        {
             self.finish_selection(view, rect);
         }
         if backspace {
@@ -66,9 +74,14 @@ impl App {
         match view {
             View::Plan => {
                 let xy: Vec<[f32; 2]> = poly.iter().map(|p| [p[0], p[1]]).collect();
-                let (lo, hi) = xy.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
-                    ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
-                });
+                let (lo, hi) = xy
+                    .iter()
+                    .fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
+                        (
+                            [lo[0].min(p[0]), lo[1].min(p[1])],
+                            [hi[0].max(p[0]), hi[1].max(p[1])],
+                        )
+                    });
                 for (i, p) in cloud.positions.iter().enumerate() {
                     if p[0] < lo[0] || p[0] > hi[0] || p[1] < lo[1] || p[1] > hi[1] {
                         continue;
@@ -87,9 +100,14 @@ impl App {
                     self.status = "Part of that outline is behind the camera; try again".into();
                     return;
                 };
-                let (lo, hi) = screen.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
-                    ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
-                });
+                let (lo, hi) = screen
+                    .iter()
+                    .fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
+                        (
+                            [lo[0].min(p[0]), lo[1].min(p[1])],
+                            [hi[0].max(p[0]), hi[1].max(p[1])],
+                        )
+                    });
                 let m = self.camera.view_proj(rect.width() / rect.height().max(1.0));
                 let (cx, cy) = (rect.center().x, rect.center().y);
                 let (hw, hh) = (rect.width() * 0.5, rect.height() * 0.5);
@@ -98,8 +116,10 @@ impl App {
                     if w <= 1e-6 {
                         continue;
                     }
-                    let x = cx + (m[0][0] * p[0] + m[1][0] * p[1] + m[2][0] * p[2] + m[3][0]) / w * hw;
-                    let y = cy - (m[0][1] * p[0] + m[1][1] * p[1] + m[2][1] * p[2] + m[3][1]) / w * hh;
+                    let x =
+                        cx + (m[0][0] * p[0] + m[1][0] * p[1] + m[2][0] * p[2] + m[3][0]) / w * hw;
+                    let y =
+                        cy - (m[0][1] * p[0] + m[1][1] * p[1] + m[2][1] * p[2] + m[3][1]) / w * hh;
                     if x < lo[0] || x > hi[0] || y < lo[1] || y > hi[1] {
                         continue;
                     }
@@ -137,7 +157,9 @@ impl App {
 
     /// The selected points that pass the From classes and the height limit.
     pub(crate) fn selection_matching(&self) -> Vec<u32> {
-        let Some(cloud) = &self.cloud else { return Vec::new() };
+        let Some(cloud) = &self.cloud else {
+            return Vec::new();
+        };
         self.selection
             .iter()
             .copied()

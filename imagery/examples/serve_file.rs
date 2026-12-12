@@ -16,17 +16,22 @@ fn main() {
     let listener = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
     eprintln!("serving {path} ({len} bytes) on 127.0.0.1:{port}");
     for stream in listener.incoming().flatten() {
-        let (path, log, sent, requests) = (path.clone(), log.clone(), sent.clone(), requests.clone());
+        let (path, log, sent, requests) =
+            (path.clone(), log.clone(), sent.clone(), requests.clone());
         std::thread::spawn(move || {
             let mut stream = stream;
             let mut buf = [0u8; 4096];
             let n = stream.read(&mut buf).unwrap_or(0);
             let req = String::from_utf8_lossy(&buf[..n]).to_string();
             let range = req.lines().find_map(|l| {
-                l.to_ascii_lowercase().strip_prefix("range: bytes=").map(|r| r.trim().to_string())
+                l.to_ascii_lowercase()
+                    .strip_prefix("range: bytes=")
+                    .map(|r| r.trim().to_string())
             });
             let Some(r) = range else {
-                let _ = stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(
+                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
                 return;
             };
             let mut it = r.split('-');

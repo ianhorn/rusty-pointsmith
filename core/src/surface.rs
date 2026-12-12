@@ -83,7 +83,10 @@ impl Surface {
 
     /// World coordinates of a cell's centre.
     pub fn center(&self, col: usize, row: usize) -> (f64, f64) {
-        (self.x0 + (col as f64 + 0.5) * self.cell, self.y0 - (row as f64 + 0.5) * self.cell)
+        (
+            self.x0 + (col as f64 + 0.5) * self.cell,
+            self.y0 - (row as f64 + 0.5) * self.cell,
+        )
     }
 }
 
@@ -119,12 +122,16 @@ impl Job {
         // Points a few cells beyond the area still help interpolate along its edge.
         let bounds = options.area.as_ref().filter(|a| !a.invert).map(|a| {
             let margin = (options.cell * 20.0) as f32;
-            a.poly.iter().fold(
-                [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
-                |b, p| {
-                    [b[0].min(p[0] - margin), b[1].min(p[1] - margin), b[2].max(p[0] + margin), b[3].max(p[1] + margin)]
-                },
-            )
+            a.poly
+                .iter()
+                .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+                    [
+                        b[0].min(p[0] - margin),
+                        b[1].min(p[1] - margin),
+                        b[2].max(p[0] + margin),
+                        b[3].max(p[1] + margin),
+                    ]
+                })
         });
         let (mut ground, mut top) = (Vec::new(), Vec::new());
         for ((p, &class), &flags) in cloud.positions.iter().zip(&cloud.classes).zip(&cloud.flags) {
@@ -153,7 +160,12 @@ impl Job {
                 top.push(*p);
             }
         }
-        Self { options, origin: cloud.origin, ground, top }
+        Self {
+            options,
+            origin: cloud.origin,
+            ground,
+            top,
+        }
     }
 
     pub fn build(&self) -> Result<Surface, SurfaceError> {
@@ -163,7 +175,9 @@ impl Job {
         }
         match o.kind {
             Kind::BareEarth if self.ground.is_empty() => return Err(SurfaceError::NoGround),
-            Kind::HeightAboveGround if self.ground.is_empty() => return Err(SurfaceError::NoGround),
+            Kind::HeightAboveGround if self.ground.is_empty() => {
+                return Err(SurfaceError::NoGround);
+            }
             Kind::BareEarth => {}
             _ if self.top.is_empty() => return Err(SurfaceError::NoPoints),
             _ => {}
@@ -171,13 +185,21 @@ impl Job {
         let frame = self.frame()?;
         let mut data = match o.kind {
             Kind::BareEarth => self.grid(&frame, &self.ground, false, o.fill_gaps),
-            Kind::HighestPoints | Kind::Classes(_) => self.grid(&frame, &self.top, true, o.fill_gaps),
+            Kind::HighestPoints | Kind::Classes(_) => {
+                self.grid(&frame, &self.top, true, o.fill_gaps)
+            }
             Kind::HeightAboveGround => {
                 let top = self.grid(&frame, &self.top, true, o.fill_gaps);
                 let ground = self.grid(&frame, &self.ground, false, true);
                 top.iter()
                     .zip(&ground)
-                    .map(|(&t, &g)| if t == NODATA || g == NODATA { NODATA } else { (t - g).max(0.0) })
+                    .map(|(&t, &g)| {
+                        if t == NODATA || g == NODATA {
+                            NODATA
+                        } else {
+                            (t - g).max(0.0)
+                        }
+                    })
                     .collect()
             }
         };
@@ -215,9 +237,19 @@ impl Job {
             let mut area = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
             for p in &a.poly {
                 let (x, y) = (self.origin[0] + p[0] as f64, self.origin[1] + p[1] as f64);
-                area = [area[0].min(x), area[1].min(y), area[2].max(x), area[3].max(y)];
+                area = [
+                    area[0].min(x),
+                    area[1].min(y),
+                    area[2].max(x),
+                    area[3].max(y),
+                ];
             }
-            b = [b[0].max(area[0]), b[1].max(area[1]), b[2].min(area[2]), b[3].min(area[3])];
+            b = [
+                b[0].max(area[0]),
+                b[1].max(area[1]),
+                b[2].min(area[2]),
+                b[3].min(area[3]),
+            ];
             if b[0] > b[2] || b[1] > b[3] {
                 return Err(SurfaceError::NoPoints);
             }
@@ -229,7 +261,14 @@ impl Job {
         if cols.saturating_mul(rows) > MAX_CELLS {
             return Err(SurfaceError::TooLarge(cols, rows));
         }
-        Ok(Surface { cols, rows, x0, y0, cell: o.cell, data: Vec::new() })
+        Ok(Surface {
+            cols,
+            rows,
+            x0,
+            y0,
+            cell: o.cell,
+            data: Vec::new(),
+        })
     }
 
     /// Grid `points` (average, or highest per cell), optionally filling the gaps.
@@ -305,7 +344,8 @@ fn fill_from_triangles(data: &mut [f32], cols: usize, rows: usize, vertices: &[P
         }
         // Cells whose centres (col + 0.5, row + 0.5) fall in the triangle's bounds.
         let span = |lo: f64, hi: f64, len: usize| {
-            ((lo - 0.5).ceil().max(0.0) as usize)..(((hi - 0.5).floor() + 1.0).max(0.0) as usize).min(len)
+            ((lo - 0.5).ceil().max(0.0) as usize)
+                ..(((hi - 0.5).floor() + 1.0).max(0.0) as usize).min(len)
         };
         for row in span(pa.y.min(pb.y).min(pc.y), pa.y.max(pb.y).max(pc.y), rows) {
             for col in span(pa.x.min(pb.x).min(pc.x), pa.x.max(pb.x).max(pc.x), cols) {
@@ -351,31 +391,53 @@ mod tests {
     }
 
     fn options(kind: Kind) -> Options {
-        Options { kind, cell: 1.0, fill_gaps: true, area: None }
+        Options {
+            kind,
+            cell: 1.0,
+            fill_gaps: true,
+            area: None,
+        }
     }
 
     fn at(s: &Surface, x: f64, y: f64) -> Option<f32> {
-        s.value(((x - s.x0) / s.cell) as usize, ((s.y0 - y) / s.cell) as usize)
+        s.value(
+            ((x - s.x0) / s.cell) as usize,
+            ((s.y0 - y) / s.cell) as usize,
+        )
     }
 
     #[test]
     fn bare_earth_continues_under_the_roof() {
-        let s = Job::new(&scene(), options(Kind::BareEarth)).build().unwrap();
+        let s = Job::new(&scene(), options(Kind::BareEarth))
+            .build()
+            .unwrap();
         assert_eq!((s.cols, s.rows, s.x0, s.y0), (10, 10, 1000.0, 2010.0));
         for (x, y) in [(1000.5, 2000.5), (1004.5, 2005.5), (1009.5, 2009.5)] {
             let want = 100.0 + (x - 1000.0) as f32;
             assert!((at(&s, x, y).unwrap() - want).abs() < 1e-3, "{x} {y}");
         }
-        let unfilled = Job::new(&scene(), Options { fill_gaps: false, ..options(Kind::BareEarth) }).build().unwrap();
+        let unfilled = Job::new(
+            &scene(),
+            Options {
+                fill_gaps: false,
+                ..options(Kind::BareEarth)
+            },
+        )
+        .build()
+        .unwrap();
         assert_eq!(at(&unfilled, 1004.5, 2005.5), None);
     }
 
     #[test]
     fn highest_points_ignore_noise_and_height_above_ground_subtracts() {
-        let s = Job::new(&scene(), options(Kind::HighestPoints)).build().unwrap();
+        let s = Job::new(&scene(), options(Kind::HighestPoints))
+            .build()
+            .unwrap();
         assert_eq!(at(&s, 1001.5, 2001.5), Some(101.5));
         assert_eq!(at(&s, 1004.5, 2005.5), Some(124.5));
-        let h = Job::new(&scene(), options(Kind::HeightAboveGround)).build().unwrap();
+        let h = Job::new(&scene(), options(Kind::HeightAboveGround))
+            .build()
+            .unwrap();
         assert_eq!(at(&h, 1001.5, 2001.5), Some(0.0));
         assert!((at(&h, 1004.5, 2005.5).unwrap() - 20.0).abs() < 1e-3);
     }
@@ -385,10 +447,23 @@ mod tests {
         let mut set = Box::new([false; 256]);
         set[6] = true;
         let mut cloud = scene();
-        let s = Job::new(&cloud, Options { fill_gaps: false, ..options(Kind::Classes(set.clone())) }).build().unwrap();
+        let s = Job::new(
+            &cloud,
+            Options {
+                fill_gaps: false,
+                ..options(Kind::Classes(set.clone()))
+            },
+        )
+        .build()
+        .unwrap();
         assert_eq!((s.cols, s.rows), (4, 4));
         cloud.flags.iter_mut().for_each(|f| *f = FLAG_WITHHELD);
-        assert_eq!(Job::new(&cloud, options(Kind::Classes(set))).build().unwrap_err(), SurfaceError::NoPoints);
+        assert_eq!(
+            Job::new(&cloud, options(Kind::Classes(set)))
+                .build()
+                .unwrap_err(),
+            SurfaceError::NoPoints
+        );
     }
 
     #[test]
@@ -399,18 +474,46 @@ mod tests {
             zmax: 100.0,
             invert,
         };
-        let s = Job::new(&scene(), Options { area: Some(area(false)), ..options(Kind::BareEarth) }).build().unwrap();
+        let s = Job::new(
+            &scene(),
+            Options {
+                area: Some(area(false)),
+                ..options(Kind::BareEarth)
+            },
+        )
+        .build()
+        .unwrap();
         assert_eq!((s.cols, s.rows), (5, 10));
-        let s = Job::new(&scene(), Options { area: Some(area(true)), ..options(Kind::BareEarth) }).build().unwrap();
+        let s = Job::new(
+            &scene(),
+            Options {
+                area: Some(area(true)),
+                ..options(Kind::BareEarth)
+            },
+        )
+        .build()
+        .unwrap();
         assert_eq!(at(&s, 1002.5, 2002.5), None);
         assert!(at(&s, 1007.5, 2002.5).is_some());
     }
 
     #[test]
     fn refuses_silly_sizes() {
-        let job = Job::new(&scene(), Options { cell: 0.0001, ..options(Kind::BareEarth) });
+        let job = Job::new(
+            &scene(),
+            Options {
+                cell: 0.0001,
+                ..options(Kind::BareEarth)
+            },
+        );
         assert!(matches!(job.build(), Err(SurfaceError::TooLarge(..))));
-        let job = Job::new(&scene(), Options { cell: 0.0, ..options(Kind::BareEarth) });
+        let job = Job::new(
+            &scene(),
+            Options {
+                cell: 0.0,
+                ..options(Kind::BareEarth)
+            },
+        );
         assert_eq!(job.build().unwrap_err(), SurfaceError::BadCell);
     }
 }
