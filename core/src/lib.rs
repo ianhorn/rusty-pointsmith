@@ -46,6 +46,8 @@ pub struct PointCloud {
     pub classes: Vec<u8>,
     /// Per-point flags: `FLAG_SYNTHETIC`, `FLAG_KEY_POINT`, `FLAG_WITHHELD`, `FLAG_OVERLAP`.
     pub flags: Vec<u8>,
+    /// Each point's color from the file, 8 bits per channel; empty when the point format has none.
+    pub rgb: Vec<[u8; 3]>,
     pub min: [f32; 3],
     pub max: [f32; 3],
     /// Classes as last read from / written to disk.
@@ -72,7 +74,17 @@ impl PointCloud {
         }
         let baseline = classes.clone();
         let flags = vec![0u8; classes.len()];
-        Self { origin, positions, classes, flags, min, max, baseline, dirty: BTreeSet::new(), source: None, crs_epsg: None, crs_wkt: None }
+        Self { origin, positions, classes, flags, rgb: Vec::new(), min, max, baseline, dirty: BTreeSet::new(), source: None, crs_epsg: None, crs_wkt: None }
+    }
+
+    /// True if the file carried a color for every point.
+    pub fn has_rgb(&self) -> bool {
+        !self.rgb.is_empty()
+    }
+
+    /// The file color of point `i`, or black when the file has none.
+    pub fn color(&self, i: usize) -> [u8; 3] {
+        self.rgb.get(i).copied().unwrap_or([0; 3])
     }
 
     pub fn len(&self) -> usize {
@@ -244,12 +256,36 @@ impl PointCloud {
         let mut cloud = Self::from_parts(origin, positions, classes);
         cloud.source = source;
         cloud.flags = flags;
+        cloud.rgb = read_rgb(&data);
         cloud.crs_epsg = header_epsg(&header);
         cloud.crs_wkt = header
             .get_wkt_crs_bytes()
             .map(|b| String::from_utf8_lossy(b).trim_end_matches('\0').to_string());
         Ok(cloud)
     }
+}
+
+/// The per-point color, scaled to 8 bits. LAS stores 16 bits per channel, but many files hold
+/// 8-bit values in them, so a file whose largest value fits in a byte is used as it is.
+fn read_rgb(data: &las::PointData) -> Vec<[u8; 3]> {
+    let format = data.format();
+    if !format.has_color {
+        return Vec::new();
+    }
+    // Color follows the fixed fields: 20 bytes in the legacy formats (28 with GPS time), 30 in 6 and up.
+    let offset = if format.is_extended { 30 } else if format.has_gps_time { 28 } else { 20 };
+    let (bytes, len) = (data.raw_bytes(), data.record_len());
+    let n = bytes.len() / len;
+    let at = |i: usize| -> [u16; 3] {
+        let r = &bytes[i * len + offset..];
+        std::array::from_fn(|k| u16::from_le_bytes([r[2 * k], r[2 * k + 1]]))
+    };
+    // Many files have the color fields but leave them at zero; that is no color at all.
+    if (0..n).all(|i| at(i) == [0; 3]) {
+        return Vec::new();
+    }
+    let shift = if (0..n).any(|i| at(i).iter().any(|&c| c > 255)) { 8 } else { 0 };
+    (0..n).map(|i| at(i).map(|c| (c >> shift) as u8)).collect()
 }
 
 #[cfg(test)]
@@ -274,6 +310,45 @@ mod tests {
             w.write_point(p).unwrap();
         }
         w.close().unwrap();
+    }
+
+    /// Write `n` points of `format` whose red channel is `i * step` and green/blue are fixed.
+    fn write_colored(path: &Path, format: u8, n: usize, step: u16) {
+        let mut b = las::Builder::from((1, 4));
+        b.point_format = las::point::Format::new(format).unwrap();
+        let mut w = las::Writer::from_path(path, b.into_header().unwrap()).unwrap();
+        for i in 0..n {
+            let mut p = las::Point::default();
+            p.x = i as f64;
+            p.color = Some(las::Color::new(i as u16 * step, 7 * step, 9 * step));
+            if format >= 6 || format == 3 {
+                p.gps_time = Some(i as f64);
+            }
+            w.write_point(p).unwrap();
+        }
+        w.close().unwrap();
+    }
+
+    #[test]
+    fn colors_are_read_at_8_bits() {
+        let dir = std::env::temp_dir();
+        // Legacy format 3 (GPS time + color) holding 8-bit values: kept as they are.
+        let p3 = dir.join("pointsmith_core_rgb3.las");
+        write_colored(&p3, 3, 20, 1);
+        let c = PointCloud::load_las(&p3).unwrap();
+        assert!(c.has_rgb());
+        assert_eq!(c.color(5), [5, 7, 9]);
+        // Format 7 holding 16-bit values: scaled down to 8 bits.
+        let p7 = dir.join("pointsmith_core_rgb7.las");
+        write_colored(&p7, 7, 20, 256);
+        let c = PointCloud::load_las(&p7).unwrap();
+        assert_eq!(c.color(5), [5, 7, 9]);
+        // Formats without color have none.
+        let p0 = dir.join("pointsmith_core_rgb0.las");
+        write_las(&p0, 0, 10);
+        let c = PointCloud::load_las(&p0).unwrap();
+        assert!(!c.has_rgb());
+        assert_eq!(c.color(3), [0, 0, 0]);
     }
 
     #[test]

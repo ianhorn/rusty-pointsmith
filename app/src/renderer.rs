@@ -6,14 +6,17 @@ use wgpu::util::DeviceExt;
 pub struct Vertex {
     pos: [f32; 3],
     pub color: u32,
-    /// Point flags (synthetic, key-point, withheld, overlap), for the exclude filter.
+    /// Low byte: point flags (synthetic, key-point, withheld, overlap, outside-box) for the exclude
+    /// filter. The next three bytes: the file's own red, green and blue.
     flags: u32,
 }
 
 impl Vertex {
-    /// The top byte of `color` carries the class number, so the shader can hide classes.
-    pub fn new(pos: [f32; 3], rgb: [u8; 3], class: u8, flags: u8) -> Self {
-        Self { pos, color: Self::pack(rgb, class), flags: flags as u32 }
+    /// `color` is the class color; its top byte carries the class number, so the shader can hide
+    /// classes. `file_rgb` is the point's own color, shown when coloring by RGB.
+    pub fn new(pos: [f32; 3], color: [u8; 3], class: u8, flags: u8, file_rgb: [u8; 3]) -> Self {
+        let rgb = file_rgb[0] as u32 | (file_rgb[1] as u32) << 8 | (file_rgb[2] as u32) << 16;
+        Self { pos, color: Self::pack(color, class), flags: flags as u32 | rgb << 8 }
     }
 
     /// Set an extra flag bit (used for "outside the area box" in the profile).
@@ -34,10 +37,82 @@ pub struct PointRenderer {
     /// Vertex chunks, each under the device max buffer size.
     chunks: Vec<(wgpu::Buffer, u32)>,
     profile: Vec<(wgpu::Buffer, u32)>,
+    edl: Edl,
 }
 
+/// Eye-dome lighting: the 3D view is drawn into an off-screen image first, then this pass
+/// darkens each pixel by how much nearer its neighbors are, and draws the result in place.
+struct Edl {
+    pipeline: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    /// One uniform buffer per view slot.
+    uniforms: Vec<wgpu::Buffer>,
+    /// The off-screen image of each view slot while EDL is on for it.
+    targets: Vec<Option<EdlTarget>>,
+    /// Color format of the screen, which the off-screen image shares.
+    format: wgpu::TextureFormat,
+}
+
+struct EdlTarget {
+    size: [u32; 2],
+    color: wgpu::TextureView,
+    depth: wgpu::TextureView,
+    bind_group: wgpu::BindGroup,
+}
+
+const EDL_SHADER: &str = r#"
+struct E { size: vec2<f32>, near: f32, far: f32, strength: f32, radius: f32, pad: vec2<f32> };
+@group(0) @binding(0) var<uniform> e: E;
+@group(0) @binding(1) var color_tex: texture_2d<f32>;
+@group(0) @binding(2) var depth_tex: texture_depth_2d;
+
+struct V { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32) -> V {
+    // One big triangle covering the view.
+    let uv = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    var o: V;
+    o.pos = vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+    o.uv = uv;
+    return o;
+}
+
+// Distance from the camera for a depth-buffer value.
+fn lin(d: f32) -> f32 { return e.near * e.far / (e.far - d * (e.far - e.near)); }
+
+fn depth_at(p: vec2<i32>) -> f32 {
+    let q = clamp(p, vec2<i32>(0), vec2<i32>(e.size) - vec2<i32>(1));
+    return textureLoad(depth_tex, q, 0);
+}
+
+struct F { @location(0) color: vec4<f32>, @builtin(frag_depth) depth: f32 };
+
+@fragment
+fn fs(i: V) -> F {
+    let p = vec2<i32>(min(i.uv * e.size, e.size - vec2<f32>(1.0)));
+    let d = depth_at(p);
+    // Nothing was drawn here: leave whatever is underneath.
+    if d >= 1.0 { discard; }
+    let z = log2(lin(d));
+    let r = e.radius;
+    var sum = 0.0;
+    for (var k = 0u; k < 8u; k = k + 1u) {
+        let a = f32(k) * 0.7853982;
+        let n = depth_at(p + vec2<i32>(round(vec2<f32>(cos(a), sin(a)) * r)));
+        // Only neighbors that are drawn and nearer than this pixel darken it.
+        if n < 1.0 { sum = sum + max(0.0, z - log2(lin(n))); }
+    }
+    let shade = exp(-sum * 300.0 * e.strength);
+    var o: F;
+    o.color = vec4<f32>(textureLoad(color_tex, p, 0).rgb * shade, 1.0);
+    o.depth = d;
+    return o;
+}
+"#;
+
 const SHADER: &str = r#"
-struct U { mvp: mat4x4<f32>, viewport: vec2<f32>, size: f32, pad: f32, visible: array<vec4<u32>, 2>, exclude: vec4<u32>, area_ctl: vec4<f32>, area: array<vec4<f32>, 16> };
+struct U { mvp: mat4x4<f32>, viewport: vec2<f32>, size: f32, mode: f32, visible: array<vec4<u32>, 2>, exclude: vec4<u32>, area_ctl: vec4<f32>, area: array<vec4<f32>, 16> };
 @group(0) @binding(0) var<uniform> u: U;
 
 struct VOut { @builtin(position) pos: vec4<f32>, @location(0) color: vec4<f32> };
@@ -75,14 +150,16 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) 
     let bits = u.visible[word >> 2u][word & 3u];
     let in_box = pos.z >= u.area_ctl.y && pos.z <= u.area_ctl.z && in_area(pos.xy);
     let outside_crop = (u.area_ctl.w > 0.5 && u.area_ctl.w < 1.5 && !in_box) || (u.area_ctl.w > 1.5 && in_box);
-    if ((bits >> (cls & 31u)) & 1u) == 0u || (flags & u.exclude.x) != 0u || outside_crop {
+    if ((bits >> (cls & 31u)) & 1u) == 0u || ((flags & 0xFFu) & u.exclude.x) != 0u || outside_crop {
         o.pos = vec4<f32>(2.0, 2.0, 2.0, 1.0);
         o.color = vec4<f32>(0.0);
         return o;
     }
     let p = u.mvp * vec4<f32>(pos, 1.0);
     o.pos = vec4<f32>(p.xy + corner * (u.size / u.viewport) * p.w, p.zw);
-    o.color = vec4<f32>(unpack4x8unorm(color & 0x00FFFFFFu).rgb, 1.0);
+    // mode 1: the file's own color; otherwise the class color.
+    let packed = select(color & 0x00FFFFFFu, flags >> 8u, u.mode > 0.5);
+    o.color = vec4<f32>(unpack4x8unorm(packed).rgb, 1.0);
     return o;
 }
 
@@ -173,7 +250,8 @@ impl PointRenderer {
             multiview_mask: None,
             cache: None,
         });
-        Self { pipeline, uniforms, bind_groups, chunks: Vec::new(), profile: Vec::new() }
+        let edl = Edl::new(device, state.target_format);
+        Self { pipeline, uniforms, bind_groups, chunks: Vec::new(), profile: Vec::new(), edl }
     }
 
     /// 4M vertices * 16 B = 64 MB per chunk, well under the 256 MB default limit.
@@ -221,6 +299,133 @@ impl PointRenderer {
     }
 }
 
+impl Edl {
+    fn new(device: &wgpu::Device, target_format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("edl"),
+            source: wgpu::ShaderSource::Wgsl(EDL_SHADER.into()),
+        });
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT | wgpu::ShaderStages::VERTEX,
+            ty,
+            count: None,
+        };
+        let texture = |sample_type| wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("edl"),
+            entries: &[
+                entry(
+                    0,
+                    wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                ),
+                entry(1, texture(wgpu::TextureSampleType::Float { filterable: false })),
+                entry(2, texture(wgpu::TextureSampleType::Depth)),
+            ],
+        });
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("edl"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs"),
+                compilation_options: Default::default(),
+                targets: &[Some(target_format.into())],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            // The result keeps the points' own depth, so imagery still sorts against them.
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth32Float,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        let uniforms = (0..PointRenderer::SLOTS)
+            .map(|_| {
+                device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("edl"),
+                    size: 32,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            })
+            .collect();
+        Self { pipeline, layout, uniforms, targets: (0..PointRenderer::SLOTS).map(|_| None).collect(), format: target_format }
+    }
+
+    /// The off-screen image for `slot`, made again when the view changes size.
+    fn target(
+        &mut self,
+        device: &wgpu::Device,
+        slot: usize,
+        size: [u32; 2],
+    ) -> &EdlTarget {
+        if self.targets[slot].as_ref().is_none_or(|t| t.size != size) {
+            let make = |format, label| {
+                device
+                    .create_texture(&wgpu::TextureDescriptor {
+                        label: Some(label),
+                        size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                        view_formats: &[],
+                    })
+                    .create_view(&Default::default())
+            };
+            let color = make(self.format, "edl color");
+            let depth = make(wgpu::TextureFormat::Depth32Float, "edl depth");
+            let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("edl"),
+                layout: &self.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: self.uniforms[slot].as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&color) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&depth) },
+                ],
+            });
+            self.targets[slot] = Some(EdlTarget { size, color, depth, bind_group });
+        }
+        self.targets[slot].as_ref().unwrap()
+    }
+}
+
+/// Eye-dome lighting settings for one 3D view.
+#[derive(Clone, Copy)]
+pub struct EdlParams {
+    /// How dark the shading gets; larger is stronger.
+    pub strength: f32,
+    /// Near and far clip distances of the view, to turn depths back into distances.
+    pub near: f32,
+    pub far: f32,
+}
+
 #[derive(Clone, Copy)]
 pub enum Layer {
     Scene,
@@ -242,18 +447,22 @@ pub struct PointCallback {
     pub exclude: u32,
     /// Show only points inside this polygon and elevation range.
     pub crop: CropUniform,
+    /// Color points by the file's own RGB instead of by class.
+    pub use_rgb: bool,
+    /// Eye-dome lighting, for the 3D view.
+    pub edl: Option<EdlParams>,
 }
 
 impl egui_wgpu::CallbackTrait for PointCallback {
     fn prepare(
         &self,
-        _device: &wgpu::Device,
+        device: &wgpu::Device,
         queue: &wgpu::Queue,
         screen: &egui_wgpu::ScreenDescriptor,
-        _encoder: &mut wgpu::CommandEncoder,
+        encoder: &mut wgpu::CommandEncoder,
         resources: &mut egui_wgpu::CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
-        let r: &PointRenderer = resources.get().unwrap();
+        let r: &mut PointRenderer = resources.get_mut().unwrap();
         let ppp = screen.pixels_per_point;
         let mut data = [0.0f32; 20];
         for (c, col) in self.mvp.iter().enumerate() {
@@ -262,10 +471,49 @@ impl egui_wgpu::CallbackTrait for PointCallback {
         data[16] = (self.viewport[0] * ppp).max(1.0);
         data[17] = (self.viewport[1] * ppp).max(1.0);
         data[18] = self.point_size * ppp;
+        data[19] = if self.use_rgb { 1.0 } else { 0.0 };
         queue.write_buffer(&r.uniforms[self.slot], 0, bytemuck::cast_slice(&data));
         queue.write_buffer(&r.uniforms[self.slot], 80, bytemuck::cast_slice(&self.visible));
         queue.write_buffer(&r.uniforms[self.slot], 112, bytemuck::cast_slice(&[self.exclude, 0, 0, 0]));
         queue.write_buffer(&r.uniforms[self.slot], 128, bytemuck::cast_slice(&self.crop.to_floats()));
+
+        let Some(edl) = self.edl.filter(|_| matches!(self.layer, Layer::Scene)) else {
+            // Without EDL the points are drawn straight onto the screen; free the off-screen image.
+            r.edl.targets[self.slot] = None;
+            return Vec::new();
+        };
+        // Draw the points into an off-screen image, whose depth the EDL pass reads in `paint`.
+        let size = [data[16].round().max(1.0) as u32, data[17].round().max(1.0) as u32];
+        queue.write_buffer(
+            &r.edl.uniforms[self.slot],
+            0,
+            bytemuck::cast_slice(&[size[0] as f32, size[1] as f32, edl.near, edl.far, edl.strength, ppp.max(1.0), 0.0, 0.0]),
+        );
+        r.edl.target(device, self.slot, size);
+        let target = r.edl.targets[self.slot].as_ref().unwrap();
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("edl points"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &target.color,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &target.depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&r.pipeline);
+        pass.set_bind_group(0, &r.bind_groups[self.slot], &[]);
+        for (buf, count) in &r.chunks {
+            pass.set_vertex_buffer(0, buf.slice(..));
+            pass.draw(0..4, 0..*count);
+        }
         Vec::new()
     }
 
@@ -276,6 +524,14 @@ impl egui_wgpu::CallbackTrait for PointCallback {
         resources: &egui_wgpu::CallbackResources,
     ) {
         let r: &PointRenderer = resources.get().unwrap();
+        if self.edl.is_some() && matches!(self.layer, Layer::Scene) {
+            if let Some(target) = &r.edl.targets[self.slot] {
+                pass.set_pipeline(&r.edl.pipeline);
+                pass.set_bind_group(0, &target.bind_group, &[]);
+                pass.draw(0..3, 0..1);
+                return;
+            }
+        }
         pass.set_pipeline(&r.pipeline);
         pass.set_bind_group(0, &r.bind_groups[self.slot], &[]);
         let chunks = match self.layer {

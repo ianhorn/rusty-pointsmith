@@ -980,6 +980,29 @@ impl App {
                 }
             });
             self.point_size_control(ui);
+            let has_rgb = self.cloud.as_ref().is_some_and(|c| c.has_rgb());
+            let mut rgb = self.use_rgb();
+            ui.horizontal(|ui| {
+                ui.label("Color by");
+                ui.selectable_value(&mut rgb, false, "Class");
+                ui.add_enabled_ui(has_rgb, |ui| {
+                    ui.selectable_value(&mut rgb, true, "RGB")
+                        .on_hover_text("The color stored in the file, such as from aerial photos")
+                        .on_disabled_hover_text("This file has no RGB colors");
+                });
+            });
+            if rgb != self.use_rgb() {
+                self.color_rgb = rgb;
+            }
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.edl, "Eye-dome lighting").on_hover_text(
+                    "Shades the 3D view by depth, so shapes stand out without relying on color",
+                );
+                if self.edl {
+                    ui.add(egui::Slider::new(&mut self.edl_strength, 0.05..=2.0).show_value(false))
+                        .on_hover_text("Strength");
+                }
+            });
             ui.separator();
             if self.class_counts.is_empty() {
                 ui.weak("Open a file to list its classes");

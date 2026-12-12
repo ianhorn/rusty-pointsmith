@@ -262,6 +262,11 @@ struct App {
     classes: ClassTable,
     input: InputMode,
     point_size: f32,
+    /// Color points by the file's own RGB instead of by class.
+    color_rgb: bool,
+    /// Eye-dome lighting in the 3D view, and how strong it is.
+    edl: bool,
+    edl_strength: f32,
     status: String,
     class_counts: Vec<(u8, usize)>,
 }
@@ -276,14 +281,14 @@ fn profile_vertices(cloud: &PointCloud, data: &ProfileData, table: &ClassTable, 
         .map(|k| {
             let i = data.indices[k] as usize;
             let class = cloud.classes[i];
-            let v = Vertex::new([data.s[k], data.offset[k], data.z[k]], table.color(class), class, cloud.flags[i]);
+            let v = Vertex::new([data.s[k], data.offset[k], data.z[k]], table.color(class), class, cloud.flags[i], cloud.color(i));
             if outside(i) { v.flagged(OUTSIDE_BOX) } else { v }
         })
         .collect()
 }
 
 /// Vertex flag marking points outside the area box (the profile hides them with the exclude mask).
-const OUTSIDE_BOX: u32 = 0x100;
+const OUTSIDE_BOX: u32 = 0x10;
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, path: Option<String>) -> Self {
@@ -369,6 +374,9 @@ impl App {
             classes: load_class_table(),
             input: InputMode::Touchpad,
             point_size: 3.0,
+            color_rgb: false,
+            edl: false,
+            edl_strength: 0.5,
             status: "Pass a .las path as the first argument, or use File > Open".into(),
             class_counts: Vec::new(),
         };
@@ -439,7 +447,7 @@ impl App {
                     .iter()
                     .zip(&cloud.classes)
                     .zip(&cloud.flags)
-                    .map(|((p, &c), &f)| Vertex::new(*p, self.classes.color(c), c, f))
+                    .enumerate().map(|(i, ((p, &c), &f))| Vertex::new(*p, self.classes.color(c), c, f, cloud.color(i)))
                     .collect();
                 with_renderer(state, |r| r.set_points(&state.device, &vertices));
                 self.camera.request_frame(cloud.min, cloud.max);
@@ -874,7 +882,7 @@ impl App {
                 let verts: Vec<Vertex> = (lo..hi)
                     .map(|i| {
                         let class = cloud.classes[i];
-                        Vertex::new(cloud.positions[i], self.classes.color(class), class, cloud.flags[i])
+                        Vertex::new(cloud.positions[i], self.classes.color(class), class, cloud.flags[i], cloud.color(i))
                     })
                     .collect();
                 with_renderer(state, |r| r.rewrite_chunk(&state.queue, c, &verts));
@@ -884,6 +892,17 @@ impl App {
             let v = profile_vertices(cloud, &p.data, &self.classes, |i| self.outside_crop(cloud.positions[i]));
             with_renderer(state, |r| r.set_profile(&state.device, &v));
         }
+    }
+
+    /// Draw points in the file's own colors: wanted, and the file has them.
+    pub(crate) fn use_rgb(&self) -> bool {
+        self.color_rgb && self.cloud.as_ref().is_some_and(|c| c.has_rgb())
+    }
+
+    /// Eye-dome lighting settings for the 3D view, when it is on.
+    pub(crate) fn edl_params(&self) -> Option<renderer::EdlParams> {
+        let (near, far) = self.camera.near_far();
+        self.edl.then_some(renderer::EdlParams { strength: self.edl_strength, near, far })
     }
 
     fn matching_points(&self) -> Vec<u32> {
@@ -974,6 +993,15 @@ impl eframe::App for App {
         self.dev_screenshot(ui.ctx());
         let state = frame.wgpu_render_state().cloned();
         let mut req = Requests::default();
+
+        // Developer hooks: start with RGB color, or eye-dome lighting (value = strength).
+        if self.dev_frames == 1 {
+            self.color_rgb |= std::env::var("LIDAR_DEMO_RGB").is_ok();
+            if let Ok(v) = std::env::var("LIDAR_DEMO_EDL") {
+                self.edl = true;
+                self.edl_strength = v.parse().unwrap_or(self.edl_strength);
+            }
+        }
 
         // Developer hook: open a demo profile across the middle of the tile.
         if self.dev_frames == 30 && std::env::var("LIDAR_DEMO_PROFILE").is_ok() {
