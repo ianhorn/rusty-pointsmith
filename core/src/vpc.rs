@@ -147,6 +147,7 @@ mod tests {
         assert_eq!(at("./a.las").unwrap(), "/data/vpc/a.las");
         assert_eq!(at("./../tiles/a.laz").unwrap(), "/data/tiles/a.laz");
         assert_eq!(at("./..\\..\\b\\a.laz").unwrap(), "/b/a.laz");
+        #[cfg(windows)]
         assert_eq!(at("file:///c:/x/a.las").unwrap(), "c:/x/a.las");
         assert_eq!(at("file:///x/a.las").unwrap(), "/x/a.las");
         assert_eq!(at("https://host/a.laz"), None);
