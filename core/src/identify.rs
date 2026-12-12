@@ -57,7 +57,10 @@ impl PointCloud {
             return_number: p.return_number,
             number_of_returns: p.number_of_returns,
             scan_angle: p.scan_angle,
-            scan_direction_right: matches!(p.scan_direction, las::point::ScanDirection::LeftToRight),
+            scan_direction_right: matches!(
+                p.scan_direction,
+                las::point::ScanDirection::LeftToRight
+            ),
             edge_of_flight_line: p.is_edge_of_flight_line,
             user_data: p.user_data,
             point_source_id: p.point_source_id,

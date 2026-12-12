@@ -35,12 +35,17 @@ pub fn tile_url(template: &str, z: u32, x: u32, y: u32) -> String {
 fn world_px(lon: f64, lat: f64, zoom: u32, tile: f64) -> (f64, f64) {
     let size = tile * (1u64 << zoom) as f64;
     let s = lat.to_radians().sin().clamp(-0.9999, 0.9999);
-    ((lon + 180.0) / 360.0 * size, (0.5 - ((1.0 + s) / (1.0 - s)).ln() / (4.0 * PI)) * size)
+    (
+        (lon + 180.0) / 360.0 * size,
+        (0.5 - ((1.0 + s) / (1.0 - s)).ln() / (4.0 * PI)) * size,
+    )
 }
 
 /// The zoom level whose tile pixels are about the size of the output pixels.
 fn zoom_for(lat: f64, metres_per_pixel: f64, max_zoom: u32) -> u32 {
-    let z = (WORLD_RES * lat.to_radians().cos() / metres_per_pixel.max(1e-6)).log2().ceil();
+    let z = (WORLD_RES * lat.to_radians().cos() / metres_per_pixel.max(1e-6))
+        .log2()
+        .ceil();
     (z.max(0.0) as u32).min(max_zoom).min(22)
 }
 
@@ -81,7 +86,13 @@ fn plan(req: &Request, proj: &crate::Projection, max_zoom: u32) -> Plan {
         let (x0, x1, y0, y1) = (tx(xa), tx(xb), tx(ya), tx(yb));
         let (nx, ny) = (x1 - x0 + 1, y1 - y0 + 1);
         if (nx as usize * ny as usize) <= MAX_TILES || zoom == 0 {
-            return Plan { zoom, x0, y0, nx, ny };
+            return Plan {
+                zoom,
+                x0,
+                y0,
+                nx,
+                ny,
+            };
         }
         zoom -= 1;
     }
@@ -96,7 +107,9 @@ fn load_tile(url: &str, cache: Option<&Cache>) -> Result<image::RgbaImage, Error
         }
     }
     let bytes = crate::download(url)?;
-    let img = image::load_from_memory(&bytes).map_err(|e| Error::Decode(e.to_string()))?.to_rgba8();
+    let img = image::load_from_memory(&bytes)
+        .map_err(|e| Error::Decode(e.to_string()))?
+        .to_rgba8();
     if let Some(c) = cache {
         std::fs::create_dir_all(&c.dir)?;
         let path = c.tile_path(url);
@@ -123,49 +136,66 @@ pub(crate) fn fetch_xyz(
     let p = plan(req, proj, max_zoom as u32);
 
     // Download the tiles in parallel.
-    let coords: Vec<(u32, u32)> =
-        (0..p.ny).flat_map(|j| (0..p.nx).map(move |i| (p.x0 + i, p.y0 + j))).collect();
+    let coords: Vec<(u32, u32)> = (0..p.ny)
+        .flat_map(|j| (0..p.nx).map(move |i| (p.x0 + i, p.y0 + j)))
+        .collect();
     let results: Mutex<Vec<Option<Result<image::RgbaImage, String>>>> =
         Mutex::new((0..coords.len()).map(|_| None).collect());
     let next = Mutex::new(0usize);
     std::thread::scope(|s| {
         for _ in 0..WORKERS.min(coords.len()) {
-            s.spawn(|| loop {
-                let k = {
-                    let mut n = next.lock().unwrap();
-                    let k = *n;
-                    *n += 1;
-                    k
-                };
-                if k >= coords.len() {
-                    break;
+            s.spawn(|| {
+                loop {
+                    let k = {
+                        let mut n = next.lock().unwrap();
+                        let k = *n;
+                        *n += 1;
+                        k
+                    };
+                    if k >= coords.len() {
+                        break;
+                    }
+                    let (x, y) = coords[k];
+                    let url = tile_url(template, p.zoom, x, y);
+                    let r = load_tile(&url, cache).map_err(|e| e.to_string());
+                    results.lock().unwrap()[k] = Some(r);
                 }
-                let (x, y) = coords[k];
-                let url = tile_url(template, p.zoom, x, y);
-                let r = load_tile(&url, cache).map_err(|e| e.to_string());
-                results.lock().unwrap()[k] = Some(r);
             });
         }
     });
-    let results: Vec<Result<image::RgbaImage, String>> =
-        results.into_inner().unwrap().into_iter().map(|r| r.unwrap()).collect();
+    let results: Vec<Result<image::RgbaImage, String>> = results
+        .into_inner()
+        .unwrap()
+        .into_iter()
+        .map(|r| r.unwrap())
+        .collect();
 
     let ok = results.iter().filter(|r| r.is_ok()).count();
     if ok == 0 {
-        let first = results.iter().find_map(|r| r.as_ref().err()).cloned().unwrap_or_default();
+        let first = results
+            .iter()
+            .find_map(|r| r.as_ref().err())
+            .cloned()
+            .unwrap_or_default();
         return Err(Error::Service(format!("no tiles could be loaded: {first}")));
     }
     let failed = results.len() - ok;
 
     // Stitch.
-    let ts = results.iter().find_map(|r| r.as_ref().ok()).map(|t| t.width()).unwrap_or(256).max(1);
+    let ts = results
+        .iter()
+        .find_map(|r| r.as_ref().ok())
+        .map(|t| t.width())
+        .unwrap_or(256)
+        .max(1);
     let (mw, mh) = (p.nx * ts, p.ny * ts);
     let mut mosaic = vec![128u8; (mw * mh * 4) as usize];
     for (k, r) in results.iter().enumerate() {
         let Ok(tile) = r else { continue };
         let (ox, oy) = ((k as u32 % p.nx) * ts, (k as u32 / p.nx) * ts);
         for row in 0..ts.min(tile.height()) {
-            let src = &tile.as_raw()[(row * tile.width() * 4) as usize..][..(ts.min(tile.width()) * 4) as usize];
+            let src = &tile.as_raw()[(row * tile.width() * 4) as usize..]
+                [..(ts.min(tile.width()) * 4) as usize];
             let dst = (((oy + row) * mw + ox) * 4) as usize;
             mosaic[dst..dst + src.len()].copy_from_slice(src);
         }
@@ -174,7 +204,9 @@ pub(crate) fn fetch_xyz(
     // Resample onto the requested grid.
     let [w, h] = req.size;
     let mut out = vec![0u8; (w * h * 4) as usize];
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get()).min(16);
+    let threads = std::thread::available_parallelism()
+        .map_or(4, |n| n.get())
+        .min(16);
     let rows_per = (h as usize).div_ceil(threads).max(1);
     let e = req.extent;
     let tilef = ts as f64;
@@ -189,7 +221,10 @@ pub(crate) fn fetch_xyz(
                         let x = e.min[0] + (i as f64 + 0.5) / w as f64 * e.width();
                         let (lon, lat) = proj.to_lonlat(x, y);
                         let (wx, wy) = world_px(lon, lat, p.zoom, tilef);
-                        let (lx, ly) = (wx - p.x0 as f64 * tilef - 0.5, wy - p.y0 as f64 * tilef - 0.5);
+                        let (lx, ly) = (
+                            wx - p.x0 as f64 * tilef - 0.5,
+                            wy - p.y0 as f64 * tilef - 0.5,
+                        );
                         px.copy_from_slice(&sample(mosaic, mw, mh, lx, ly));
                     }
                 }
@@ -197,8 +232,19 @@ pub(crate) fn fetch_xyz(
         }
     });
 
-    let warning = (failed > 0).then(|| format!("{failed} of {} tiles could not be loaded (shown gray)", results.len()));
-    Ok(Image { extent: req.extent, width: w, height: h, rgba: out, warning })
+    let warning = (failed > 0).then(|| {
+        format!(
+            "{failed} of {} tiles could not be loaded (shown gray)",
+            results.len()
+        )
+    });
+    Ok(Image {
+        extent: req.extent,
+        width: w,
+        height: h,
+        rgba: out,
+        warning,
+    })
 }
 
 /// Bilinear sample of an RGBA mosaic, clamped at the edges.
@@ -224,10 +270,22 @@ mod tests {
 
     #[test]
     fn templates() {
-        assert_eq!(tile_url("https://h/{z}/{x}/{y}.png", 3, 5, 2), "https://h/3/5/2.png");
-        assert_eq!(tile_url("https://h/tile/{z}/{y}/{x}", 3, 5, 2), "https://h/tile/3/2/5");
-        assert_eq!(tile_url("https://h/{z}/{x}/{-y}", 3, 5, 2), "https://h/3/5/5");
-        assert_eq!(tile_url("https://{s}.h/{TileMatrix}/{TileRow}/{TileCol}", 4, 1, 2), "https://a.h/4/2/1");
+        assert_eq!(
+            tile_url("https://h/{z}/{x}/{y}.png", 3, 5, 2),
+            "https://h/3/5/2.png"
+        );
+        assert_eq!(
+            tile_url("https://h/tile/{z}/{y}/{x}", 3, 5, 2),
+            "https://h/tile/3/2/5"
+        );
+        assert_eq!(
+            tile_url("https://h/{z}/{x}/{-y}", 3, 5, 2),
+            "https://h/3/5/5"
+        );
+        assert_eq!(
+            tile_url("https://{s}.h/{TileMatrix}/{TileRow}/{TileCol}", 4, 1, 2),
+            "https://a.h/4/2/1"
+        );
     }
 
     #[test]
@@ -255,7 +313,10 @@ mod tests {
     #[test]
     fn bilinear_sampling() {
         // 2x2 mosaic: black, white / white, black.
-        let m: Vec<u8> = [0, 255, 255, 0].iter().flat_map(|&v| [v, v, v, 255]).collect();
+        let m: Vec<u8> = [0, 255, 255, 0]
+            .iter()
+            .flat_map(|&v| [v, v, v, 255])
+            .collect();
         assert_eq!(sample(&m, 2, 2, 0.0, 0.0)[0], 0);
         assert_eq!(sample(&m, 2, 2, 1.0, 0.0)[0], 255);
         assert_eq!(sample(&m, 2, 2, 0.5, 0.0)[0], 128);

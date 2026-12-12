@@ -6,8 +6,17 @@ use std::f64::consts::PI;
 
 #[derive(Clone, Debug)]
 enum Kind {
-    Lcc { lon0: f64, n: f64, a_f: f64, r0: f64 },
-    Tm { lon0: f64, k0: f64, m0: f64 },
+    Lcc {
+        lon0: f64,
+        n: f64,
+        a_f: f64,
+        r0: f64,
+    },
+    Tm {
+        lon0: f64,
+        k0: f64,
+        m0: f64,
+    },
 }
 
 /// A projected coordinate system on an ellipsoid.
@@ -29,7 +38,9 @@ fn param(wkt: &str, name: &str, from: usize) -> Option<f64> {
     let key = format!("parameter[\"{}\",", name.to_ascii_lowercase());
     let i = lower[from..].find(&key)? + from + key.len();
     let tail = &wkt[i..];
-    let end = tail.find(|c: char| c != '-' && c != '+' && c != '.' && c != 'e' && c != 'E' && !c.is_ascii_digit())?;
+    let end = tail.find(|c: char| {
+        c != '-' && c != '+' && c != '.' && c != 'e' && c != 'E' && !c.is_ascii_digit()
+    })?;
     tail[..end].parse().ok()
 }
 
@@ -51,7 +62,12 @@ impl Projection {
                 .split(',')
                 .skip(1)
                 .take(2)
-                .filter_map(|t| t.trim_end_matches(|c: char| !c.is_ascii_digit()).trim().parse().ok())
+                .filter_map(|t| {
+                    t.trim_end_matches(|c: char| !c.is_ascii_digit())
+                        .trim()
+                        .parse()
+                        .ok()
+                })
                 .collect();
             if nums.len() == 2 {
                 a = nums[0];
@@ -72,18 +88,27 @@ impl Projection {
             tail[..end].parse::<f64>().ok()?
         };
 
-        let lat0 = param(wkt, "latitude_of_origin", proj_at).unwrap_or(0.0).to_radians();
-        let lon0 = param(wkt, "central_meridian", proj_at).unwrap_or(0.0).to_radians();
+        let lat0 = param(wkt, "latitude_of_origin", proj_at)
+            .unwrap_or(0.0)
+            .to_radians();
+        let lon0 = param(wkt, "central_meridian", proj_at)
+            .unwrap_or(0.0)
+            .to_radians();
         let fe = param(wkt, "false_easting", proj_at).unwrap_or(0.0) * unit;
         let fnorth = param(wkt, "false_northing", proj_at).unwrap_or(0.0) * unit;
 
         let kind = if name.contains("lambert_conformal_conic") {
-            let p1 = param(wkt, "standard_parallel_1", proj_at).map(f64::to_radians).unwrap_or(lat0);
-            let p2 = param(wkt, "standard_parallel_2", proj_at).map(f64::to_radians).unwrap_or(p1);
+            let p1 = param(wkt, "standard_parallel_1", proj_at)
+                .map(f64::to_radians)
+                .unwrap_or(lat0);
+            let p2 = param(wkt, "standard_parallel_2", proj_at)
+                .map(f64::to_radians)
+                .unwrap_or(p1);
             let e = e2.sqrt();
             let m = |p: f64| p.cos() / (1.0 - e2 * p.sin().powi(2)).sqrt();
             let t = |p: f64| {
-                (PI / 4.0 - p / 2.0).tan() / ((1.0 - e * p.sin()) / (1.0 + e * p.sin())).powf(e / 2.0)
+                (PI / 4.0 - p / 2.0).tan()
+                    / ((1.0 - e * p.sin()) / (1.0 + e * p.sin())).powf(e / 2.0)
             };
             let n = if (p1 - p2).abs() < 1e-10 {
                 p1.sin()
@@ -96,11 +121,22 @@ impl Projection {
             Kind::Lcc { lon0, n, a_f, r0 }
         } else if name.contains("transverse_mercator") {
             let k0 = param(wkt, "scale_factor", proj_at).unwrap_or(1.0);
-            Kind::Tm { lon0, k0, m0: meridian_arc(a, e2, lat0) }
+            Kind::Tm {
+                lon0,
+                k0,
+                m0: meridian_arc(a, e2, lat0),
+            }
         } else {
             return None;
         };
-        Some(Self { kind, a, e2, unit, fe, fnorth })
+        Some(Self {
+            kind,
+            a,
+            e2,
+            unit,
+            fe,
+            fnorth,
+        })
     }
 
     /// A UTM zone (1-60) on the WGS 84 ellipsoid (NAD83 differs by a fraction of a millimetre).
@@ -109,7 +145,11 @@ impl Projection {
         let f = 1.0 / 298.257223563;
         let e2 = f * (2.0 - f);
         Self {
-            kind: Kind::Tm { lon0: (6.0 * zone as f64 - 183.0).to_radians(), k0: 0.9996, m0: 0.0 },
+            kind: Kind::Tm {
+                lon0: (6.0 * zone as f64 - 183.0).to_radians(),
+                k0: 0.9996,
+                m0: 0.0,
+            },
             a,
             e2,
             unit: 1.0,
@@ -132,7 +172,11 @@ impl Projection {
         match code {
             // NAD83 / Kentucky Single Zone (metres, then US survey feet).
             3088 => ky("\"metre\",1", "1500000", "1000000"),
-            3089 | 6473 => ky("\"US survey foot\",0.304800609601219", "4921250", "3280833.33333333"),
+            3089 | 6473 => ky(
+                "\"US survey foot\",0.304800609601219",
+                "4921250",
+                "3280833.33333333",
+            ),
             // UTM zones: WGS 84 north / south, and NAD83 north.
             32601..=32660 => Some(Self::utm((code - 32600) as u8, true)),
             32701..=32760 => Some(Self::utm((code - 32700) as u8, false)),
@@ -162,7 +206,8 @@ impl Projection {
                 let a = self.a;
                 let ep2 = e2 / (1.0 - e2);
                 let m = m0 + ym / k0;
-                let mu = m / (a * (1.0 - e2 / 4.0 - 3.0 * e2 * e2 / 64.0 - 5.0 * e2.powi(3) / 256.0));
+                let mu =
+                    m / (a * (1.0 - e2 / 4.0 - 3.0 * e2 * e2 / 64.0 - 5.0 * e2.powi(3) / 256.0));
                 let e1 = (1.0 - (1.0 - e2).sqrt()) / (1.0 + (1.0 - e2).sqrt());
                 let phi1 = mu
                     + (3.0 * e1 / 2.0 - 27.0 * e1.powi(3) / 32.0) * (2.0 * mu).sin()
@@ -178,13 +223,18 @@ impl Projection {
                 let phi = phi1
                     - (n1 * phi1.tan() / r1)
                         * (d * d / 2.0
-                            - (5.0 + 3.0 * t + 10.0 * c - 4.0 * c * c - 9.0 * ep2) * d.powi(4) / 24.0
-                            + (61.0 + 90.0 * t + 298.0 * c + 45.0 * t * t - 252.0 * ep2 - 3.0 * c * c)
+                            - (5.0 + 3.0 * t + 10.0 * c - 4.0 * c * c - 9.0 * ep2) * d.powi(4)
+                                / 24.0
+                            + (61.0 + 90.0 * t + 298.0 * c + 45.0 * t * t
+                                - 252.0 * ep2
+                                - 3.0 * c * c)
                                 * d.powi(6)
                                 / 720.0);
                 let lam = lon0
                     + (d - (1.0 + 2.0 * t + c) * d.powi(3) / 6.0
-                        + (5.0 - 2.0 * c + 28.0 * t - 3.0 * c * c + 8.0 * ep2 + 24.0 * t * t) * d.powi(5) / 120.0)
+                        + (5.0 - 2.0 * c + 28.0 * t - 3.0 * c * c + 8.0 * ep2 + 24.0 * t * t)
+                            * d.powi(5)
+                            / 120.0)
                         / c1;
                 (lam.to_degrees(), phi.to_degrees())
             }
@@ -223,7 +273,9 @@ impl Projection {
                         + n1 * phi.tan()
                             * (aa * aa / 2.0
                                 + (5.0 - t + 9.0 * c + 4.0 * c * c) * aa.powi(4) / 24.0
-                                + (61.0 - 58.0 * t + t * t + 600.0 * c - 330.0 * ep2) * aa.powi(6) / 720.0));
+                                + (61.0 - 58.0 * t + t * t + 600.0 * c - 330.0 * ep2)
+                                    * aa.powi(6)
+                                    / 720.0));
                 (x, y)
             }
         };
@@ -263,7 +315,10 @@ mod tests {
         // The centre of one of the sample tiles, in feet.
         let p = Projection::from_wkt(KY_WKT).unwrap();
         let (lon, lat) = p.to_lonlat(5277500.0, 3907500.0);
-        assert!((lon + 84.5).abs() < 0.3 && (lat - 38.05).abs() < 0.3, "{lon} {lat}");
+        assert!(
+            (lon + 84.5).abs() < 0.3 && (lat - 38.05).abs() < 0.3,
+            "{lon} {lat}"
+        );
     }
 
     #[test]
@@ -291,7 +346,10 @@ mod tests {
         for (lon, lat) in [(2.0, 44.0), (4.5, 48.0), (3.5, 10.0)] {
             let (x, y) = p.from_lonlat(lon, lat);
             let (lon2, lat2) = p.to_lonlat(x, y);
-            assert!((lon - lon2).abs() < 1e-8 && (lat - lat2).abs() < 1e-8, "{lon},{lat} -> {lon2},{lat2}");
+            assert!(
+                (lon - lon2).abs() < 1e-8 && (lat - lat2).abs() < 1e-8,
+                "{lon},{lat} -> {lon2},{lat2}"
+            );
         }
     }
 
@@ -299,7 +357,10 @@ mod tests {
     fn utm_from_epsg_matches_the_wkt_version() {
         let p = Projection::from_epsg(32631).unwrap();
         let (x, y) = p.from_lonlat(3.0, 45.0);
-        assert!((x - 500000.0).abs() < 0.01 && (y - 4982950.4).abs() < 0.1, "{x} {y}");
+        assert!(
+            (x - 500000.0).abs() < 0.01 && (y - 4982950.4).abs() < 0.1,
+            "{x} {y}"
+        );
         // Southern zones carry the 10,000,000 m false northing.
         let s = Projection::from_epsg(32731).unwrap();
         let (_, ys) = s.from_lonlat(3.0, -45.0);

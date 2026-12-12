@@ -19,7 +19,13 @@ pub enum Format {
 }
 
 impl Format {
-    pub const ALL: [Format; 5] = [Format::Cog, Format::AsciiGrid, Format::Xyz, Format::LandXml, Format::Obj];
+    pub const ALL: [Format; 5] = [
+        Format::Cog,
+        Format::AsciiGrid,
+        Format::Xyz,
+        Format::LandXml,
+        Format::Obj,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -140,7 +146,12 @@ fn mesh(s: &Surface) -> (Vec<(usize, usize)>, Vec<[usize; 3]>) {
         for col in 0..s.cols.saturating_sub(1) {
             let at = |c: usize, r: usize| index[r * s.cols + c];
             // North-west, south-west, south-east, north-east.
-            let q = [at(col, row), at(col, row + 1), at(col + 1, row + 1), at(col + 1, row)];
+            let q = [
+                at(col, row),
+                at(col, row + 1),
+                at(col + 1, row + 1),
+                at(col + 1, row),
+            ];
             let present: Vec<usize> = q.into_iter().filter(|&i| i != usize::MAX).collect();
             match present[..] {
                 [a, b, c, d] => triangles.extend([[a, b, c], [a, c, d]]),
@@ -159,30 +170,48 @@ fn write_landxml(w: &mut impl Write, s: &Surface, georef: &Georef) -> io::Result
         r#"<Metric areaUnit="squareMeter" linearUnit="meter" volumeUnit="cubicMeter" temperatureUnit="celsius" pressureUnit="milliBars"/>"#
             .to_string()
     } else {
-        let linear = if (u - 0.3048).abs() < 1e-7 { "foot" } else { "USSurveyFoot" };
+        let linear = if (u - 0.3048).abs() < 1e-7 {
+            "foot"
+        } else {
+            "USSurveyFoot"
+        };
         format!(
             r#"<Imperial areaUnit="squareFoot" linearUnit="{linear}" volumeUnit="cubicFeet" temperatureUnit="fahrenheit" pressureUnit="inchHG"/>"#
         )
     };
     let (vertices, triangles) = mesh(s);
     writeln!(w, r#"<?xml version="1.0" encoding="UTF-8"?>"#)?;
-    writeln!(w, r#"<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2">"#)?;
+    writeln!(
+        w,
+        r#"<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2">"#
+    )?;
     writeln!(w, "<Units>{units}</Units>")?;
     if let Some(code) = georef.epsg {
         writeln!(w, r#"<CoordinateSystem epsgCode="{code}"/>"#)?;
     }
-    writeln!(w, r#"<Surfaces><Surface name="Rusty Pointsmith"><Definition surfType="TIN">"#)?;
+    writeln!(
+        w,
+        r#"<Surfaces><Surface name="Rusty Pointsmith"><Definition surfType="TIN">"#
+    )?;
     writeln!(w, "<Pnts>")?;
     for (i, &(col, row)) in vertices.iter().enumerate() {
         let (x, y) = s.center(col, row);
         // LandXML lists northing, easting, elevation.
-        writeln!(w, r#"<P id="{}">{y:.3} {x:.3} {:.3}</P>"#, i + 1, s.data[row * s.cols + col])?;
+        writeln!(
+            w,
+            r#"<P id="{}">{y:.3} {x:.3} {:.3}</P>"#,
+            i + 1,
+            s.data[row * s.cols + col]
+        )?;
     }
     writeln!(w, "</Pnts>\n<Faces>")?;
     for t in &triangles {
         writeln!(w, "<F>{} {} {}</F>", t[0] + 1, t[1] + 1, t[2] + 1)?;
     }
-    writeln!(w, "</Faces>\n</Definition></Surface></Surfaces>\n</LandXML>")
+    writeln!(
+        w,
+        "</Faces>\n</Definition></Surface></Surfaces>\n</LandXML>"
+    )
 }
 
 /// OBJ tools keep coordinates in single precision, so vertices are written
@@ -191,10 +220,20 @@ fn write_obj(w: &mut impl Write, s: &Surface) -> io::Result<()> {
     let (vertices, triangles) = mesh(s);
     let south = s.y0 - s.rows as f64 * s.cell;
     writeln!(w, "# Rusty Pointsmith surface, Z up")?;
-    writeln!(w, "# Add this offset to X and Y for map coordinates: {} {south}", s.x0)?;
+    writeln!(
+        w,
+        "# Add this offset to X and Y for map coordinates: {} {south}",
+        s.x0
+    )?;
     for &(col, row) in &vertices {
         let (x, y) = s.center(col, row);
-        writeln!(w, "v {:.3} {:.3} {:.3}", x - s.x0, y - south, s.data[row * s.cols + col])?;
+        writeln!(
+            w,
+            "v {:.3} {:.3} {:.3}",
+            x - s.x0,
+            y - south,
+            s.data[row * s.cols + col]
+        )?;
     }
     for t in &triangles {
         writeln!(w, "f {} {} {}", t[0] + 1, t[1] + 1, t[2] + 1)?;
@@ -234,7 +273,11 @@ fn halve(l: &Level) -> Level {
                     }
                 }
             }
-            data.push(if n == 0 { NODATA } else { (sum / n as f64) as f32 });
+            data.push(if n == 0 {
+                NODATA
+            } else {
+                (sum / n as f64) as f32
+            });
         }
     }
     Level { cols, rows, data }
@@ -283,11 +326,20 @@ fn tiles(l: &Level) -> io::Result<Vec<Vec<u8>>> {
     std::thread::scope(|scope| {
         let workers: Vec<_> = corners
             .chunks(corners.len().div_ceil(threads).max(1))
-            .map(|part| scope.spawn(move || part.iter().map(|&(tx, ty)| tile(l, tx, ty)).collect::<io::Result<Vec<_>>>()))
+            .map(|part| {
+                scope.spawn(move || {
+                    part.iter()
+                        .map(|&(tx, ty)| tile(l, tx, ty))
+                        .collect::<io::Result<Vec<_>>>()
+                })
+            })
             .collect();
         let mut out = Vec::with_capacity(corners.len());
         for w in workers {
-            out.extend(w.join().map_err(|_| io::Error::other("a compression thread failed"))??);
+            out.extend(
+                w.join()
+                    .map_err(|_| io::Error::other("a compression thread failed"))??,
+            );
         }
         Ok(out)
     })
@@ -301,20 +353,42 @@ struct Entry {
 }
 
 fn shorts(tag: u16, v: &[u16]) -> Entry {
-    Entry { tag, kind: SHORT, count: v.len() as u32, bytes: v.iter().flat_map(|x| x.to_le_bytes()).collect() }
+    Entry {
+        tag,
+        kind: SHORT,
+        count: v.len() as u32,
+        bytes: v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+    }
 }
 
 fn longs(tag: u16, v: &[u32]) -> Entry {
-    Entry { tag, kind: LONG, count: v.len() as u32, bytes: v.iter().flat_map(|x| x.to_le_bytes()).collect() }
+    Entry {
+        tag,
+        kind: LONG,
+        count: v.len() as u32,
+        bytes: v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+    }
 }
 
 fn doubles(tag: u16, v: &[f64]) -> Entry {
-    Entry { tag, kind: DOUBLE, count: v.len() as u32, bytes: v.iter().flat_map(|x| x.to_le_bytes()).collect() }
+    Entry {
+        tag,
+        kind: DOUBLE,
+        count: v.len() as u32,
+        bytes: v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+    }
 }
 
 /// Bytes a directory takes, including the values that don't fit in its entries.
 fn ifd_size(entries: &[Entry]) -> usize {
-    2 + entries.len() * 12 + 4 + entries.iter().map(|e| e.bytes.len()).filter(|&n| n > 4).map(|n| n + n % 2).sum::<usize>()
+    2 + entries.len() * 12
+        + 4
+        + entries
+            .iter()
+            .map(|e| e.bytes.len())
+            .filter(|&n| n > 4)
+            .map(|n| n + n % 2)
+            .sum::<usize>()
 }
 
 fn write_ifd(out: &mut Vec<u8>, entries: &[Entry], next: u32) {
@@ -342,7 +416,14 @@ fn write_ifd(out: &mut Vec<u8>, entries: &[Entry], next: u32) {
     out.extend(extra);
 }
 
-fn entries(s: &Surface, level: &Level, index: usize, offsets: &[u32], counts: &[u32], georef: &Georef) -> Vec<Entry> {
+fn entries(
+    s: &Surface,
+    level: &Level,
+    index: usize,
+    offsets: &[u32],
+    counts: &[u32],
+    georef: &Georef,
+) -> Vec<Entry> {
     let mut e = vec![
         longs(254, &[u32::from(index > 0)]), // reduced-resolution image
         longs(256, &[level.cols as u32]),
@@ -374,18 +455,33 @@ fn entries(s: &Surface, level: &Level, index: usize, offsets: &[u32], counts: &[
         }
     }
     let nodata = format!("{NODATA}\0").into_bytes();
-    e.push(Entry { tag: 42113, kind: ASCII, count: nodata.len() as u32, bytes: nodata });
+    e.push(Entry {
+        tag: 42113,
+        kind: ASCII,
+        count: nodata.len() as u32,
+        bytes: nodata,
+    });
     e
 }
 
 fn write_cog(w: &mut impl Write, s: &Surface, georef: &Georef) -> io::Result<()> {
-    let mut levels = vec![Level { cols: s.cols, rows: s.rows, data: s.data.clone() }];
-    while levels.last().is_some_and(|l| l.cols > TILE || l.rows > TILE) {
+    let mut levels = vec![Level {
+        cols: s.cols,
+        rows: s.rows,
+        data: s.data.clone(),
+    }];
+    while levels
+        .last()
+        .is_some_and(|l| l.cols > TILE || l.rows > TILE)
+    {
         let next = halve(&levels[levels.len() - 1]);
         levels.push(next);
     }
     let packed = levels.iter().map(tiles).collect::<io::Result<Vec<_>>>()?;
-    let counts: Vec<Vec<u32>> = packed.iter().map(|l| l.iter().map(|t| t.len() as u32).collect()).collect();
+    let counts: Vec<Vec<u32>> = packed
+        .iter()
+        .map(|l| l.iter().map(|t| t.len() as u32).collect())
+        .collect();
 
     // The directories' sizes don't depend on the offsets, so lay them out first.
     let header = 8;
@@ -398,15 +494,26 @@ fn write_cog(w: &mut impl Write, s: &Surface, georef: &Georef) -> io::Result<()>
     let mut offsets: Vec<Vec<u32>> = vec![Vec::new(); levels.len()];
     for i in (0..levels.len()).rev() {
         for t in &packed[i] {
-            offsets[i].push(u32::try_from(at).map_err(|_| io::Error::other("the GeoTIFF would be over 4 GB"))?);
+            offsets[i].push(
+                u32::try_from(at)
+                    .map_err(|_| io::Error::other("the GeoTIFF would be over 4 GB"))?,
+            );
             at += t.len() as u64;
         }
     }
 
     let mut head = vec![b'I', b'I', 42, 0, 8, 0, 0, 0];
     for (i, level) in levels.iter().enumerate() {
-        let next = if i + 1 < levels.len() { (head.len() + sizes[i]) as u32 } else { 0 };
-        write_ifd(&mut head, &entries(s, level, i, &offsets[i], &counts[i], georef), next);
+        let next = if i + 1 < levels.len() {
+            (head.len() + sizes[i]) as u32
+        } else {
+            0
+        };
+        write_ifd(
+            &mut head,
+            &entries(s, level, i, &offsets[i], &counts[i], georef),
+            next,
+        );
     }
     w.write_all(&head)?;
     for i in (0..levels.len()).rev() {
@@ -424,24 +531,45 @@ mod tests {
     use tiff::tags::Tag;
 
     fn surface(cols: usize, rows: usize) -> Surface {
-        let mut data: Vec<f32> = (0..cols * rows).map(|i| (i % cols) as f32 + 100.0).collect();
+        let mut data: Vec<f32> = (0..cols * rows)
+            .map(|i| (i % cols) as f32 + 100.0)
+            .collect();
         data[0] = NODATA;
-        Surface { cols, rows, x0: 5000.0, y0: 9000.0, cell: 2.0, data }
+        Surface {
+            cols,
+            rows,
+            x0: 5000.0,
+            y0: 9000.0,
+            cell: 2.0,
+            data,
+        }
     }
 
     #[test]
     fn cog_reads_back_with_overviews_and_georeferencing() {
         let s = surface(1300, 700);
         let mut bytes = Vec::new();
-        let georef = Georef { epsg: Some(3089), vertical_epsg: Some(6360), ..Default::default() };
+        let georef = Georef {
+            epsg: Some(3089),
+            vertical_epsg: Some(6360),
+            ..Default::default()
+        };
         write_cog(&mut bytes, &s, &georef).unwrap();
         let mut d = Decoder::new(std::io::Cursor::new(bytes)).unwrap();
         assert_eq!(d.dimensions().unwrap(), (1300, 700));
-        assert_eq!(d.get_tag_f64_vec(Tag::ModelTiepointTag).unwrap()[3..5], [5000.0, 9000.0]);
+        assert_eq!(
+            d.get_tag_f64_vec(Tag::ModelTiepointTag).unwrap()[3..5],
+            [5000.0, 9000.0]
+        );
         let keys = d.get_tag_u16_vec(Tag::GeoKeyDirectoryTag).unwrap();
         assert_eq!(keys[3], 4, "key count");
-        assert!(keys.ends_with(&[3072, 0, 1, 3089, 4096, 0, 1, 6360]), "{keys:?}");
-        let DecodingResult::F32(v) = d.read_image().unwrap() else { panic!("not float") };
+        assert!(
+            keys.ends_with(&[3072, 0, 1, 3089, 4096, 0, 1, 6360]),
+            "{keys:?}"
+        );
+        let DecodingResult::F32(v) = d.read_image().unwrap() else {
+            panic!("not float")
+        };
         assert_eq!(v, s.data);
         d.next_image().unwrap();
         assert_eq!(d.dimensions().unwrap(), (650, 350));
@@ -456,7 +584,10 @@ mod tests {
         let mut out = Vec::new();
         write_ascii(&mut out, &s).unwrap();
         let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("yllcorner 8996") && text.contains("-9999 101.000 102.000"), "{text}");
+        assert!(
+            text.contains("yllcorner 8996") && text.contains("-9999 101.000 102.000"),
+            "{text}"
+        );
         let mut out = Vec::new();
         write_xyz(&mut out, &s).unwrap();
         let text = String::from_utf8(out).unwrap();
@@ -472,11 +603,28 @@ mod tests {
         assert_eq!((v.len(), t.len()), (5, 3));
         for tri in t {
             let [a, b, c] = tri.map(|i| s.center(v[i].0, v[i].1));
-            assert!((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0) > 0.0, "clockwise {tri:?}");
+            assert!(
+                (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0) > 0.0,
+                "clockwise {tri:?}"
+            );
         }
         let mut out = Vec::new();
-        write_landxml(&mut out, &s, &Georef { epsg: Some(3089), wkt: None, unit_metres: 0.3048006096, vertical_epsg: None }).unwrap();
+        write_landxml(
+            &mut out,
+            &s,
+            &Georef {
+                epsg: Some(3089),
+                wkt: None,
+                unit_metres: 0.3048006096,
+                vertical_epsg: None,
+            },
+        )
+        .unwrap();
         let text = String::from_utf8(out).unwrap();
-        assert!(text.contains("USSurveyFoot") && text.contains(r#"<P id="1">8999.000 5003.000 101.000</P>"#), "{text}");
+        assert!(
+            text.contains("USSurveyFoot")
+                && text.contains(r#"<P id="1">8999.000 5003.000 101.000</P>"#),
+            "{text}"
+        );
     }
 }

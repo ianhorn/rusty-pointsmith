@@ -10,8 +10,14 @@ fn main() {
     let a: Vec<String> = std::env::args().collect();
     let cloud = pointsmith_core::PointCloud::load_las(&a[1]).unwrap();
     let extent = pointsmith_imagery::Extent {
-        min: [cloud.origin[0] + cloud.min[0] as f64, cloud.origin[1] + cloud.min[1] as f64],
-        max: [cloud.origin[0] + cloud.max[0] as f64, cloud.origin[1] + cloud.max[1] as f64],
+        min: [
+            cloud.origin[0] + cloud.min[0] as f64,
+            cloud.origin[1] + cloud.min[1] as f64,
+        ],
+        max: [
+            cloud.origin[0] + cloud.max[0] as f64,
+            cloud.origin[1] + cloud.max[1] as f64,
+        ],
     };
     // Same rules as the app: 6473 is requested as 3089, longest side 4096 px.
     let epsg = match cloud.crs_epsg.unwrap_or(3089) {
@@ -37,7 +43,8 @@ fn main() {
                 image::Rgba([(x / 4) as u8, (y / 4) as u8, 160, 255])
             }
         });
-        img.save_with_format(&path, image::ImageFormat::Png).unwrap();
+        img.save_with_format(&path, image::ImageFormat::Png)
+            .unwrap();
     } else {
         std::fs::copy(&a[3], &path).unwrap();
     }

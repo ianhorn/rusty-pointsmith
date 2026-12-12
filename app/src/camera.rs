@@ -56,7 +56,13 @@ pub struct OrbitCamera {
 
 impl Default for OrbitCamera {
     fn default() -> Self {
-        Self { target: [0.0; 3], distance: 100.0, yaw: 0.6, pitch: 0.7, pending_frame: None }
+        Self {
+            target: [0.0; 3],
+            distance: 100.0,
+            yaw: 0.6,
+            pitch: 0.7,
+            pending_frame: None,
+        }
     }
 }
 
@@ -68,7 +74,9 @@ impl OrbitCamera {
 
     /// Apply a waiting framing using `aspect` (width / height).
     fn apply_frame(&mut self, aspect: f32) {
-        let Some((min, max)) = self.pending_frame.take() else { return };
+        let Some((min, max)) = self.pending_frame.take() else {
+            return;
+        };
         self.target = std::array::from_fn(|i| 0.5 * (min[i] + max[i]));
         let corners: Vec<[f32; 3]> = (0..8)
             .map(|k| {
@@ -79,7 +87,11 @@ impl OrbitCamera {
                 ]
             })
             .collect();
-        let diag = (0..3).map(|i| (max[i] - min[i]).powi(2)).sum::<f32>().sqrt().max(1.0);
+        let diag = (0..3)
+            .map(|i| (max[i] - min[i]).powi(2))
+            .sum::<f32>()
+            .sqrt()
+            .max(1.0);
         // The nearest distance at which every corner is inside the view, with a margin.
         let (mut lo, mut hi) = (diag * 0.05, diag * 20.0);
         for _ in 0..40 {
@@ -98,7 +110,9 @@ impl OrbitCamera {
         corners.iter().all(|p| {
             let clip: [f32; 4] =
                 std::array::from_fn(|r| m[0][r] * p[0] + m[1][r] * p[1] + m[2][r] * p[2] + m[3][r]);
-            clip[3] > 1e-6 && (clip[0] / clip[3]).abs() <= limit && (clip[1] / clip[3]).abs() <= limit
+            clip[3] > 1e-6
+                && (clip[0] / clip[3]).abs() <= limit
+                && (clip[1] / clip[3]).abs() <= limit
         })
     }
 
@@ -153,7 +167,12 @@ impl OrbitCamera {
     }
 
     /// World point where the ray under screen position `pos` meets the plane `z = plane_z`.
-    pub fn unproject_to_plane(&self, pos: egui::Pos2, rect: egui::Rect, plane_z: f32) -> Option<[f32; 3]> {
+    pub fn unproject_to_plane(
+        &self,
+        pos: egui::Pos2,
+        rect: egui::Rect,
+        plane_z: f32,
+    ) -> Option<[f32; 3]> {
         let aspect = rect.width() / rect.height().max(1.0);
         let nx = (pos.x - rect.center().x) / (rect.width() * 0.5);
         let ny = -(pos.y - rect.center().y) / (rect.height() * 0.5);
@@ -163,8 +182,7 @@ impl OrbitCamera {
         let s = normalize(cross(f, [0.0, 0.0, 1.0]));
         let u = cross(s, f);
         let t = (45f32.to_radians() * 0.5).tan();
-        let ray: [f32; 3] =
-            std::array::from_fn(|i| f[i] + s[i] * nx * t * aspect + u[i] * ny * t);
+        let ray: [f32; 3] = std::array::from_fn(|i| f[i] + s[i] * nx * t * aspect + u[i] * ny * t);
         if ray[2].abs() < 1e-6 {
             return None;
         }
@@ -231,7 +249,11 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
 }
 fn normalize(a: [f32; 3]) -> [f32; 3] {
     let l = dot(a, a).sqrt().max(1e-12);
@@ -262,7 +284,13 @@ pub struct OrthoCamera {
 
 impl OrthoCamera {
     pub fn new(plan: bool) -> Self {
-        Self { center: [0.0; 2], half_h: 50.0, plan, pending_fit: None, depth_z: None }
+        Self {
+            center: [0.0; 2],
+            half_h: 50.0,
+            plan,
+            pending_fit: None,
+            depth_z: None,
+        }
     }
 
     /// Fit `min..max` into view the next time the viewport size is known.
@@ -295,7 +323,10 @@ impl OrthoCamera {
         let aspect = rect.width() / rect.height().max(1.0);
         let nx = (pos.x - rect.center().x) / (rect.width() * 0.5);
         let ny = -(pos.y - rect.center().y) / (rect.height() * 0.5);
-        [self.center[0] + nx * self.half_w(aspect), self.center[1] + ny * self.half_h]
+        [
+            self.center[0] + nx * self.half_w(aspect),
+            self.center[1] + ny * self.half_h,
+        ]
     }
 
     pub fn world_to_screen(&self, w: [f32; 2], rect: egui::Rect) -> egui::Pos2 {

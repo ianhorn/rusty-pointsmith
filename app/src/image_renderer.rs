@@ -21,7 +21,10 @@ impl ImageMesh {
     /// A flat rectangle at elevation `z` covering `min..max` (relative xy).
     /// Texture row 0 is the north (max y) edge.
     pub fn quad(min: [f32; 2], max: [f32; 2], z: f32) -> Self {
-        let v = |x: f32, y: f32, u: f32, w: f32| ImageVertex { pos: [x, y, z], uv: [u, w] };
+        let v = |x: f32, y: f32, u: f32, w: f32| ImageVertex {
+            pos: [x, y, z],
+            uv: [u, w],
+        };
         Self {
             vertices: vec![
                 v(min[0], min[1], 0.0, 1.0),
@@ -137,45 +140,56 @@ impl ImageRenderer {
             bind_group_layouts: &[Some(&bgl)],
             immediate_size: 0,
         });
-        let make = |compare: wgpu::CompareFunction, write: bool| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("image"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<ImageVertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: state.target_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: wgpu::TextureFormat::Depth32Float,
-                depth_write_enabled: Some(write),
-                depth_compare: Some(compare),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let make = |compare: wgpu::CompareFunction, write: bool| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some("image"),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some("vs"),
+                    compilation_options: Default::default(),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<ImageVertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+                    })],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("fs"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: state.target_format,
+                        blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: wgpu::TextureFormat::Depth32Float,
+                    depth_write_enabled: Some(write),
+                    depth_compare: Some(compare),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
         let pipeline = make(wgpu::CompareFunction::LessEqual, true);
         // Drawn over the points regardless of depth, for blending imagery on top.
         let pipeline_top = make(wgpu::CompareFunction::Always, false);
-        Self { pipeline, pipeline_top, bgl, sampler, uniform, bind_group: None, plan: None, scene: None }
+        Self {
+            pipeline,
+            pipeline_top,
+            bgl,
+            sampler,
+            uniform,
+            bind_group: None,
+            plan: None,
+            scene: None,
+        }
     }
 
     /// Largest image side this device can hold as a texture.
@@ -213,7 +227,11 @@ impl ImageRenderer {
             queue,
             &wgpu::TextureDescriptor {
                 label: Some("imagery"),
-                size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -229,9 +247,18 @@ impl ImageRenderer {
             label: Some("imagery"),
             layout: &self.bgl,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: self.uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: self.uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
             ],
         }));
         self.plan = Some(Self::mesh(device, plan));
@@ -286,13 +313,19 @@ impl egui_wgpu::CallbackTrait for ImageCallback {
         resources: &egui_wgpu::CallbackResources,
     ) {
         let r: &ImageRenderer = resources.get().unwrap();
-        let Some(bind_group) = &r.bind_group else { return };
+        let Some(bind_group) = &r.bind_group else {
+            return;
+        };
         let mesh = match self.which {
             ImageUse::Plan => &r.plan,
             ImageUse::Scene => &r.scene,
         };
         let Some(mesh) = mesh else { return };
-        pass.set_pipeline(if self.on_top { &r.pipeline_top } else { &r.pipeline });
+        pass.set_pipeline(if self.on_top {
+            &r.pipeline_top
+        } else {
+            &r.pipeline
+        });
         pass.set_bind_group(0, bind_group, &[]);
         pass.set_vertex_buffer(0, mesh.vertices.slice(..));
         pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);

@@ -165,8 +165,15 @@ fn ground_heights(cloud: &PointCloud, min: [f32; 2], max: [f32; 2], n: usize) ->
     if cnt.iter().all(|&c| c == 0) {
         return None;
     }
-    let mut z: Vec<f32> =
-        (0..m * m).map(|k| if cnt[k] > 0 { (sum[k] / cnt[k] as f64) as f32 } else { f32::NAN }).collect();
+    let mut z: Vec<f32> = (0..m * m)
+        .map(|k| {
+            if cnt[k] > 0 {
+                (sum[k] / cnt[k] as f64) as f32
+            } else {
+                f32::NAN
+            }
+        })
+        .collect();
     loop {
         let prev = z.clone();
         let mut changed = false;
@@ -209,7 +216,11 @@ fn grid_mesh(min: [f32; 2], max: [f32; 2], n: usize, z: &[f32]) -> ImageMesh {
         for ix in 0..m {
             let (u, v) = (ix as f32 / n as f32, iy as f32 / n as f32);
             vertices.push(ImageVertex {
-                pos: [min[0] + (max[0] - min[0]) * u, min[1] + (max[1] - min[1]) * v, z[iy * m + ix] - DRAPE_OFFSET],
+                pos: [
+                    min[0] + (max[0] - min[0]) * u,
+                    min[1] + (max[1] - min[1]) * v,
+                    z[iy * m + ix] - DRAPE_OFFSET,
+                ],
                 uv: [u, 1.0 - v],
             });
         }
@@ -227,8 +238,14 @@ fn grid_mesh(min: [f32; 2], max: [f32; 2], n: usize, z: &[f32]) -> ImageMesh {
 
 pub fn cloud_extent(cloud: &PointCloud) -> Extent {
     Extent {
-        min: [cloud.origin[0] + cloud.min[0] as f64, cloud.origin[1] + cloud.min[1] as f64],
-        max: [cloud.origin[0] + cloud.max[0] as f64, cloud.origin[1] + cloud.max[1] as f64],
+        min: [
+            cloud.origin[0] + cloud.min[0] as f64,
+            cloud.origin[1] + cloud.min[1] as f64,
+        ],
+        max: [
+            cloud.origin[0] + cloud.max[0] as f64,
+            cloud.origin[1] + cloud.max[1] as f64,
+        ],
     }
 }
 
@@ -246,7 +263,11 @@ impl ImageryState {
             .crs_wkt
             .as_deref()
             .and_then(pointsmith_imagery::Projection::from_wkt)
-            .or_else(|| cloud.crs_epsg.and_then(pointsmith_imagery::Projection::from_epsg))
+            .or_else(|| {
+                cloud
+                    .crs_epsg
+                    .and_then(pointsmith_imagery::Projection::from_epsg)
+            })
             .map(std::sync::Arc::new);
         self.loaded = None;
         self.area = None;
@@ -302,10 +323,20 @@ impl ImageryState {
             return None;
         }
         Some(match self.kind {
-            SourceKind::ArcGis => Source::ArcGis { url: url.to_string() },
-            SourceKind::Wms => Source::Wms { url: url.to_string(), layers: self.layers.trim().to_string() },
-            SourceKind::Xyz => Source::Xyz { template: url.to_string(), max_zoom: self.max_zoom },
-            SourceKind::GeoTiff => Source::GeoTiff { path: url.to_string() },
+            SourceKind::ArcGis => Source::ArcGis {
+                url: url.to_string(),
+            },
+            SourceKind::Wms => Source::Wms {
+                url: url.to_string(),
+                layers: self.layers.trim().to_string(),
+            },
+            SourceKind::Xyz => Source::Xyz {
+                template: url.to_string(),
+                max_zoom: self.max_zoom,
+            },
+            SourceKind::GeoTiff => Source::GeoTiff {
+                path: url.to_string(),
+            },
         })
     }
 
@@ -329,7 +360,8 @@ impl ImageryState {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let cache = Cache::new(cache_dir);
-            let result = pointsmith_imagery::fetch(&req, use_cache.then_some(&cache)).map_err(|e| e.to_string());
+            let result = pointsmith_imagery::fetch(&req, use_cache.then_some(&cache))
+                .map_err(|e| e.to_string());
             let _ = tx.send(result);
             ctx.request_repaint();
         });
@@ -443,7 +475,10 @@ impl ImageryState {
     /// Fetch the plan view's extent plus a margin, so small pans reuse the image.
     fn start_view(&mut self, ctx: &egui::Context, e: Extent, vp: [f32; 2], max_px: u32) {
         let (mx, my) = (e.width() * 0.25, e.height() * 0.25);
-        let padded = Extent { min: [e.min[0] - mx, e.min[1] - my], max: [e.max[0] + mx, e.max[1] + my] };
+        let padded = Extent {
+            min: [e.min[0] - mx, e.min[1] - my],
+            max: [e.max[0] + mx, e.max[1] + my],
+        };
         let w = ((vp[0] * 1.5) as u32).clamp(256, max_px);
         let h = ((vp[1] * 1.5) as u32).clamp(256, max_px);
         // Keep the pixel aspect equal to the extent's so the image is not stretched.
@@ -454,14 +489,21 @@ impl ImageryState {
     /// The surface the image is drawn on in 3D: the ground, or a flat plane.
     fn build_scene_mesh(&self, cloud: &PointCloud, e: Extent) -> ImageMesh {
         let rel = |v: f64, a: usize| (v - cloud.origin[a]) as f32;
-        let (min, max) = ([rel(e.min[0], 0), rel(e.min[1], 1)], [rel(e.max[0], 0), rel(e.max[1], 1)]);
+        let (min, max) = (
+            [rel(e.min[0], 0), rel(e.min[1], 1)],
+            [rel(e.max[0], 0), rel(e.max[1], 1)],
+        );
         if self.draped {
             const N: usize = 160;
             if let Some(z) = ground_heights(cloud, min, max, N) {
                 return grid_mesh(min, max, N, &z);
             }
         }
-        let z = if self.draped { self.ground_z } else { self.flat_z };
+        let z = if self.draped {
+            self.ground_z
+        } else {
+            self.flat_z
+        };
         ImageMesh::quad(min, max, (z - cloud.origin[2]) as f32)
     }
 
@@ -474,7 +516,14 @@ impl ImageryState {
         {
             let mut r = state.renderer.write();
             let renderer: &mut ImageRenderer = r.callback_resources.get_mut().unwrap();
-            renderer.set_image(&state.device, &state.queue, &img.rgba, [img.width, img.height], &plan, None);
+            renderer.set_image(
+                &state.device,
+                &state.queue,
+                &img.rgba,
+                [img.width, img.height],
+                &plan,
+                None,
+            );
         }
         self.scene_dirty = true;
         self.loaded = Some(extent);

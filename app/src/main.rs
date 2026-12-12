@@ -2,25 +2,25 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod camera;
-mod export_ui;
 mod chrome;
-mod panes;
+mod export_ui;
 mod image_renderer;
 mod imagery_ui;
 mod oblique;
 mod open_file;
-mod update;
+mod panes;
 mod renderer;
 mod selection;
-mod shapes;
 mod settings;
+mod shapes;
+mod update;
 
 use camera::{InputMode, OrbitCamera, OrthoCamera};
 use eframe::egui::{self, Color32, Stroke};
 use eframe::egui_wgpu::RenderState;
-use pointsmith_core::{EditRecord, PointCloud, ProfileData, Section, Side, ClassTable};
 use image_renderer::ImageRenderer;
 use imagery_ui::ImageryState;
+use pointsmith_core::{ClassTable, EditRecord, PointCloud, ProfileData, Section, Side};
 use pointsmith_imagery::Extent;
 use renderer::{PointRenderer, Vertex};
 use settings::Settings;
@@ -107,7 +107,9 @@ enum Action {
     /// Reclassify the points selected with the Classify tool in 3D or Plan.
     ApplySelection,
     /// The cut was moved by hand; re-cut the profile (keeping its lines if the shape is unchanged).
-    SectionEdited { keep_poly: bool },
+    SectionEdited {
+        keep_poly: bool,
+    },
     Apply,
     Undo,
 }
@@ -274,7 +276,11 @@ struct App {
 /// Keep the per-class point counts (sorted by class) in step with an edit, given each moved
 /// point's `(from, to)` class. A class that empties is dropped from the list unless its
 /// points are hidden, so a hidden class can still be switched back on.
-fn move_counts(counts: &mut Vec<(u8, usize)>, moves: impl Iterator<Item = (u8, u8)>, hidden: &[bool; 256]) {
+fn move_counts(
+    counts: &mut Vec<(u8, usize)>,
+    moves: impl Iterator<Item = (u8, u8)>,
+    hidden: &[bool; 256],
+) {
     let mut n = [0i64; 256];
     for &(c, k) in counts.iter() {
         n[c as usize] = k as i64;
@@ -295,13 +301,28 @@ fn with_renderer<R>(state: &RenderState, f: impl FnOnce(&mut PointRenderer) -> R
     f(r.callback_resources.get_mut().unwrap())
 }
 
-fn profile_vertices(cloud: &PointCloud, data: &ProfileData, table: &ClassTable, outside: impl Fn(usize) -> bool) -> Vec<Vertex> {
+fn profile_vertices(
+    cloud: &PointCloud,
+    data: &ProfileData,
+    table: &ClassTable,
+    outside: impl Fn(usize) -> bool,
+) -> Vec<Vertex> {
     (0..data.len())
         .map(|k| {
             let i = data.indices[k] as usize;
             let class = cloud.classes[i];
-            let v = Vertex::new([data.s[k], data.offset[k], data.z[k]], table.color(class), class, cloud.flags[i], cloud.color(i));
-            if outside(i) { v.flagged(OUTSIDE_BOX) } else { v }
+            let v = Vertex::new(
+                [data.s[k], data.offset[k], data.z[k]],
+                table.color(class),
+                class,
+                cloud.flags[i],
+                cloud.color(i),
+            );
+            if outside(i) {
+                v.flagged(OUTSIDE_BOX)
+            } else {
+                v
+            }
         })
         .collect()
 }
@@ -312,7 +333,10 @@ const OUTSIDE_BOX: u32 = 0x10;
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, path: Option<String>) -> Self {
         cc.egui_ctx.set_theme(egui::Theme::Dark);
-        let wgpu_state = cc.wgpu_render_state.as_ref().expect("wgpu backend required");
+        let wgpu_state = cc
+            .wgpu_render_state
+            .as_ref()
+            .expect("wgpu backend required");
         wgpu_state
             .renderer
             .write()
@@ -433,7 +457,8 @@ impl App {
         }
         if std::env::var("LIDAR_SHOW_LAYERS").is_ok() {
             app.layers_open = true;
-            app.imagery.show_points = std::env::var("LIDAR_SHOW_LAYERS").as_deref() != Ok("nopoints");
+            app.imagery.show_points =
+                std::env::var("LIDAR_SHOW_LAYERS").as_deref() != Ok("nopoints");
         }
         if std::env::var("LIDAR_SHOW_HELP").is_ok() {
             app.show_help = true;
@@ -466,7 +491,10 @@ impl App {
                     .iter()
                     .zip(&cloud.classes)
                     .zip(&cloud.flags)
-                    .enumerate().map(|(i, ((p, &c), &f))| Vertex::new(*p, self.classes.color(c), c, f, cloud.color(i)))
+                    .enumerate()
+                    .map(|(i, ((p, &c), &f))| {
+                        Vertex::new(*p, self.classes.color(c), c, f, cloud.color(i))
+                    })
                     .collect();
                 with_renderer(state, |r| r.set_points(&state.device, &vertices));
                 self.camera.request_frame(cloud.min, cloud.max);
@@ -477,10 +505,17 @@ impl App {
                 for &k in &cloud.classes {
                     h[k as usize] += 1;
                 }
-                self.class_counts =
-                    (0u8..=255).map(|k| (k, h[k as usize])).filter(|(_, n)| *n > 0).collect();
+                self.class_counts = (0u8..=255)
+                    .map(|k| (k, h[k as usize]))
+                    .filter(|(_, n)| *n > 0)
+                    .collect();
                 // Start with everything except ground, the usual thing to reclassify.
-                self.from = self.class_counts.iter().map(|&(c, _)| c).filter(|&c| c != 2).collect();
+                self.from = self
+                    .class_counts
+                    .iter()
+                    .map(|&(c, _)| c)
+                    .filter(|&c| c != 2)
+                    .collect();
                 self.status = format!(
                     "{path}: {} points loaded in {:.1}s",
                     cloud.len(),
@@ -512,7 +547,8 @@ impl App {
     /// The point the user sees under `cursor`: of all points within a few
     /// pixels, the one nearest the camera. `None` if there is none.
     fn pick(&self, cursor: egui::Pos2, rect: egui::Rect) -> Option<[f32; 3]> {
-        self.pick_index(cursor, rect).map(|i| self.cloud.as_ref().unwrap().positions[i])
+        self.pick_index(cursor, rect)
+            .map(|i| self.cloud.as_ref().unwrap().positions[i])
     }
 
     /// Like `pick`, but returns the point's index.
@@ -543,7 +579,6 @@ impl App {
         }
         best.map(|(_, i)| i)
     }
-
 
     /// The topmost visible point under `cursor` in the plan view.
     fn pick_plan(&self, cursor: egui::Pos2, rect: egui::Rect) -> Option<usize> {
@@ -580,13 +615,19 @@ impl App {
             self.status = "Draw a section line in the Plan view first".into();
             return;
         };
-        let section = Section { a, b, half_width: self.half_width };
+        let section = Section {
+            a,
+            b,
+            half_width: self.half_width,
+        };
         let data = section.extract(cloud);
         if data.is_empty() {
             self.status = "No points inside that section".into();
             return;
         }
-        let v = profile_vertices(cloud, &data, &self.classes, |i| self.outside_crop(cloud.positions[i]));
+        let v = profile_vertices(cloud, &data, &self.classes, |i| {
+            self.outside_crop(cloud.positions[i])
+        });
         with_renderer(state, |r| r.set_profile(&state.device, &v));
         let zmin = data.z.iter().cloned().fold(f32::MAX, f32::min);
         let zmax = data.z.iter().cloned().fold(f32::MIN, f32::max);
@@ -636,11 +677,19 @@ impl App {
     /// Fit the active 3D or Plan view to the crop box (the other view keeps its own zoom).
     pub(crate) fn zoom_to_crop(&mut self) {
         let Some(c) = &self.crop else { return };
-        let (lo, hi) = c.poly.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
-            ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
-        });
+        let (lo, hi) = c
+            .poly
+            .iter()
+            .fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
+                (
+                    [lo[0].min(p[0]), lo[1].min(p[1])],
+                    [hi[0].max(p[0]), hi[1].max(p[1])],
+                )
+            });
         match self.view {
-            View::Scene => self.camera.request_frame([lo[0], lo[1], c.zmin], [hi[0], hi[1], c.zmax]),
+            View::Scene => self
+                .camera
+                .request_frame([lo[0], lo[1], c.zmin], [hi[0], hi[1], c.zmax]),
             View::Plan => self.plan_cam.request_fit(lo, hi),
             View::Profile => {}
         }
@@ -649,7 +698,10 @@ impl App {
     /// Add a corner to the area being drawn, unless it repeats the previous one (`min_dist` apart).
     pub(crate) fn add_crop_corner(&mut self, w: [f32; 2], min_dist: f32) {
         if self.crop_draft.len() >= renderer::MAX_CROP_VERTICES {
-            self.status = format!("An area can have at most {} corners", renderer::MAX_CROP_VERTICES);
+            self.status = format!(
+                "An area can have at most {} corners",
+                renderer::MAX_CROP_VERTICES
+            );
             return;
         }
         if let Some(last) = self.crop_draft.last() {
@@ -666,9 +718,14 @@ impl App {
             return;
         }
         let (enter, backspace) = ui.input(|i| {
-            (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Backspace))
+            (
+                i.key_pressed(egui::Key::Enter),
+                i.key_pressed(egui::Key::Backspace),
+            )
         });
-        if (response.double_clicked_by(egui::PointerButton::Primary) || enter) && self.crop_draft.len() >= 3 {
+        if (response.double_clicked_by(egui::PointerButton::Primary) || enter)
+            && self.crop_draft.len() >= 3
+        {
             self.finish_new_crop();
         }
         if backspace {
@@ -690,7 +747,9 @@ impl App {
 
     /// Whether point `p` (relative coordinates) is hidden by the crop box.
     pub(crate) fn outside_crop(&self, p: [f32; 3]) -> bool {
-        let Some(c) = self.crop.as_ref().filter(|c| c.on) else { return false };
+        let Some(c) = self.crop.as_ref().filter(|c| c.on) else {
+            return false;
+        };
         let inside = p[2] >= c.zmin && p[2] <= c.zmax && point_in_polygon([p[0], p[1]], &c.poly);
         inside == c.invert
     }
@@ -710,11 +769,18 @@ impl App {
         if poly.len() < 3 {
             return false;
         }
-        let Some(cloud) = &self.cloud else { return false };
+        let Some(cloud) = &self.cloud else {
+            return false;
+        };
         let (mut zmin, mut zmax) = (f32::MAX, f32::MIN);
-        let (lo, hi) = poly.iter().fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
-            ([lo[0].min(p[0]), lo[1].min(p[1])], [hi[0].max(p[0]), hi[1].max(p[1])])
-        });
+        let (lo, hi) = poly
+            .iter()
+            .fold(([f32::MAX; 2], [f32::MIN; 2]), |(lo, hi), p| {
+                (
+                    [lo[0].min(p[0]), lo[1].min(p[1])],
+                    [hi[0].max(p[0]), hi[1].max(p[1])],
+                )
+            });
         let mut inside = 0usize;
         for p in &cloud.positions {
             if p[0] < lo[0] || p[0] > hi[0] || p[1] < lo[1] || p[1] > hi[1] {
@@ -732,7 +798,13 @@ impl App {
         }
         self.status = format!("Area box: {} points inside", inside);
         let invert = self.crop.as_ref().is_some_and(|c| c.invert);
-        self.crop = Some(Crop { poly, zmin: zmin - 0.5, zmax: zmax + 0.5, on: true, invert });
+        self.crop = Some(Crop {
+            poly,
+            zmin: zmin - 0.5,
+            zmax: zmax + 0.5,
+            on: true,
+            invert,
+        });
         self.zoom_to_crop();
         true
     }
@@ -779,7 +851,12 @@ impl App {
     /// Azimuth of the section line in degrees clockwise from north.
     fn section_azimuth(&self) -> Option<f32> {
         let (a, b) = self.section_line?;
-        Some((b[0] - a[0]).atan2(b[1] - a[1]).to_degrees().rem_euclid(360.0))
+        Some(
+            (b[0] - a[0])
+                .atan2(b[1] - a[1])
+                .to_degrees()
+                .rem_euclid(360.0),
+        )
     }
 
     /// Arrow keys adjust the section line: Left/Right rotate it (1 degree, 5 with
@@ -793,15 +870,19 @@ impl App {
         }
         let (turn, slide, shift) = ui.input(|i| {
             (
-                i.key_pressed(egui::Key::ArrowRight) as i32 - i.key_pressed(egui::Key::ArrowLeft) as i32,
-                i.key_pressed(egui::Key::ArrowUp) as i32 - i.key_pressed(egui::Key::ArrowDown) as i32,
+                i.key_pressed(egui::Key::ArrowRight) as i32
+                    - i.key_pressed(egui::Key::ArrowLeft) as i32,
+                i.key_pressed(egui::Key::ArrowUp) as i32
+                    - i.key_pressed(egui::Key::ArrowDown) as i32,
                 i.modifiers.shift,
             )
         });
         let step = if shift { 5.0 } else { 1.0 };
         if turn != 0 {
             let az = self.section_azimuth()?;
-            return Some(Action::SetAzimuth((az + turn as f32 * step).rem_euclid(360.0)));
+            return Some(Action::SetAzimuth(
+                (az + turn as f32 * step).rem_euclid(360.0),
+            ));
         }
         if slide != 0 {
             let len = (b[0] - a[0]).hypot(b[1] - a[1]);
@@ -822,7 +903,9 @@ impl App {
     /// Slide the section sideways by `delta` along its left-hand normal.
     /// The classification line is kept, since the cut has the same shape.
     fn move_section(&mut self, state: &RenderState, delta: f32) {
-        let Some((a, b)) = self.section_line else { return };
+        let Some((a, b)) = self.section_line else {
+            return;
+        };
         let len = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-6);
         let n = [-(b[1] - a[1]) / len * delta, (b[0] - a[0]) / len * delta];
         self.section_line = Some(([a[0] + n[0], a[1] + n[1]], [b[0] + n[0], b[1] + n[1]]));
@@ -841,7 +924,11 @@ impl App {
         else {
             return;
         };
-        let section = Section { a, b, half_width: self.half_width };
+        let section = Section {
+            a,
+            b,
+            half_width: self.half_width,
+        };
         p.data = section.extract(cloud);
         p.key = (a, b, self.half_width);
         if !keep_poly {
@@ -853,7 +940,8 @@ impl App {
         let v = profile_vertices(cloud, &p.data, &self.classes, |i| {
             crop.is_some_and(|c| {
                 let q = cloud.positions[i];
-                let inside = q[2] >= c.zmin && q[2] <= c.zmax && point_in_polygon([q[0], q[1]], &c.poly);
+                let inside =
+                    q[2] >= c.zmin && q[2] <= c.zmax && point_in_polygon([q[0], q[1]], &c.poly);
                 inside == c.invert
             })
         });
@@ -868,7 +956,9 @@ impl App {
 
     /// Rotate the section about its midpoint so it points along `az_deg`.
     fn set_azimuth(&mut self, state: &RenderState, az_deg: f32) {
-        let Some((a, b)) = self.section_line else { return };
+        let Some((a, b)) = self.section_line else {
+            return;
+        };
         let c = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
         let half = 0.5 * (b[0] - a[0]).hypot(b[1] - a[1]);
         let r = az_deg.to_radians();
@@ -893,22 +983,32 @@ impl App {
             });
         } else {
             // Many points: rewrite whole chunks instead of one point at a time.
-            let chunks: std::collections::BTreeSet<usize> =
-                indices.iter().map(|&i| i as usize / PointRenderer::CHUNK).collect();
+            let chunks: std::collections::BTreeSet<usize> = indices
+                .iter()
+                .map(|&i| i as usize / PointRenderer::CHUNK)
+                .collect();
             for c in chunks {
                 let lo = c * PointRenderer::CHUNK;
                 let hi = (lo + PointRenderer::CHUNK).min(cloud.len());
                 let verts: Vec<Vertex> = (lo..hi)
                     .map(|i| {
                         let class = cloud.classes[i];
-                        Vertex::new(cloud.positions[i], self.classes.color(class), class, cloud.flags[i], cloud.color(i))
+                        Vertex::new(
+                            cloud.positions[i],
+                            self.classes.color(class),
+                            class,
+                            cloud.flags[i],
+                            cloud.color(i),
+                        )
                     })
                     .collect();
                 with_renderer(state, |r| r.rewrite_chunk(&state.queue, c, &verts));
             }
         }
         if let Some(p) = &self.profile {
-            let v = profile_vertices(cloud, &p.data, &self.classes, |i| self.outside_crop(cloud.positions[i]));
+            let v = profile_vertices(cloud, &p.data, &self.classes, |i| {
+                self.outside_crop(cloud.positions[i])
+            });
             with_renderer(state, |r| r.set_profile(&state.device, &v));
         }
     }
@@ -921,11 +1021,17 @@ impl App {
     /// Eye-dome lighting settings for the 3D view, when it is on.
     pub(crate) fn edl_params(&self) -> Option<renderer::EdlParams> {
         let (near, far) = self.camera.near_far();
-        self.edl.then_some(renderer::EdlParams { strength: self.edl_strength, near, far })
+        self.edl.then_some(renderer::EdlParams {
+            strength: self.edl_strength,
+            near,
+            far,
+        })
     }
 
     fn matching_points(&self) -> Vec<u32> {
-        let (Some(cloud), Some(p)) = (&self.cloud, &self.profile) else { return Vec::new() };
+        let (Some(cloud), Some(p)) = (&self.cloud, &self.profile) else {
+            return Vec::new();
+        };
         if p.poly.len() < 2 {
             return Vec::new();
         }
@@ -944,7 +1050,9 @@ impl App {
 
     /// Reclassify `global` to the current target class, with Undo.
     pub(crate) fn apply_indices(&mut self, state: &RenderState, global: &[u32]) {
-        let Some(cloud) = self.cloud.as_mut() else { return };
+        let Some(cloud) = self.cloud.as_mut() else {
+            return;
+        };
         let rec = cloud.reclassify(global, self.to);
         if rec.indices.is_empty() {
             self.status = "Nothing to change".into();
@@ -957,30 +1065,46 @@ impl App {
             self.classes.name(self.to)
         );
         let indices = rec.indices.clone();
-        move_counts(&mut self.class_counts, rec.old.iter().map(|&c| (c, rec.new)), &self.imagery.hidden);
+        move_counts(
+            &mut self.class_counts,
+            rec.old.iter().map(|&c| (c, rec.new)),
+            &self.imagery.hidden,
+        );
         self.undo.push(rec);
         self.recolor(state, &indices);
     }
 
     fn save(&mut self) {
-        let Some(cloud) = self.cloud.as_mut() else { return };
+        let Some(cloud) = self.cloud.as_mut() else {
+            return;
+        };
         self.status = match cloud.save() {
             Ok(0) => "Nothing to save".to_string(),
             Ok(n) => format!(
                 "Saved {n} changed points to {}",
-                cloud.source_path().map_or(String::new(), |p| p.display().to_string())
+                cloud
+                    .source_path()
+                    .map_or(String::new(), |p| p.display().to_string())
             ),
             Err(e) => format!("Save failed: {e}"),
         };
     }
 
     fn save_as(&mut self) {
-        let Some(cloud) = self.cloud.as_mut() else { return };
-        let ext = if cloud.source_is_compressed() { "laz" } else { "las" };
+        let Some(cloud) = self.cloud.as_mut() else {
+            return;
+        };
+        let ext = if cloud.source_is_compressed() {
+            "laz"
+        } else {
+            "las"
+        };
         let default_name = cloud
             .source_path()
             .and_then(|p| p.file_stem())
-            .map_or("edited".to_string(), |s| format!("{}_edited", s.to_string_lossy()));
+            .map_or("edited".to_string(), |s| {
+                format!("{}_edited", s.to_string_lossy())
+            });
         let Some(dest) = rfd::FileDialog::new()
             .add_filter("LAS / LAZ point cloud", &["las", "laz"])
             .set_file_name(format!("{default_name}.{ext}"))
@@ -988,17 +1112,30 @@ impl App {
         else {
             return;
         };
-        let dest = if dest.extension().is_none() { dest.with_extension(ext) } else { dest };
+        let dest = if dest.extension().is_none() {
+            dest.with_extension(ext)
+        } else {
+            dest
+        };
         self.status = match cloud.save_as(&dest) {
-            Ok(n) => format!("Saved copy with {n} changed points to {}; now editing the copy", dest.display()),
+            Ok(n) => format!(
+                "Saved copy with {n} changed points to {}; now editing the copy",
+                dest.display()
+            ),
             Err(e) => format!("Save failed: {e}"),
         };
     }
 
     fn undo(&mut self, state: &RenderState) {
-        let (Some(cloud), Some(rec)) = (self.cloud.as_mut(), self.undo.pop()) else { return };
+        let (Some(cloud), Some(rec)) = (self.cloud.as_mut(), self.undo.pop()) else {
+            return;
+        };
         cloud.undo(&rec);
-        move_counts(&mut self.class_counts, rec.old.iter().map(|&c| (rec.new, c)), &self.imagery.hidden);
+        move_counts(
+            &mut self.class_counts,
+            rec.old.iter().map(|&c| (rec.new, c)),
+            &self.imagery.hidden,
+        );
         self.status = format!("Undid reclassification of {} points", rec.indices.len());
         self.sel_key = None;
         self.recolor(state, &rec.indices);
@@ -1089,7 +1226,10 @@ impl eframe::App for App {
             self.set_tool(Tool::Area);
             if let Some(c) = &mut self.crop {
                 c.invert = std::env::var("LIDAR_AREA_INVERT").is_ok();
-                if let Some(d) = std::env::var("LIDAR_AREA_GROW").ok().and_then(|v| v.parse::<f32>().ok()) {
+                if let Some(d) = std::env::var("LIDAR_AREA_GROW")
+                    .ok()
+                    .and_then(|v| v.parse::<f32>().ok())
+                {
                     c.poly = shapes::offset_polygon(&c.poly, d);
                 }
             }
@@ -1116,7 +1256,8 @@ impl eframe::App for App {
         if self.view != self.last_view {
             match (self.last_view, self.view) {
                 (View::Scene, View::Plan) => {
-                    self.plan_cam.sync_center([self.camera.target[0], self.camera.target[1]]);
+                    self.plan_cam
+                        .sync_center([self.camera.target[0], self.camera.target[1]]);
                 }
                 (View::Plan, View::Scene) => {
                     self.camera.sync_center(self.plan_cam.center);
@@ -1172,25 +1313,37 @@ impl eframe::App for App {
                     const HEADER: f32 = 26.0;
                     const GAP: f32 = 6.0;
                     let total = full.width() - GAP;
-                    let left_w = (total * self.split_ratio).clamp(240.0, (total - 240.0).max(240.0));
-                    let left = egui::Rect::from_min_size(full.min, egui::vec2(left_w, full.height()));
-                    let right = egui::Rect::from_min_max(egui::pos2(left.max.x + GAP, full.min.y), full.max);
+                    let left_w =
+                        (total * self.split_ratio).clamp(240.0, (total - 240.0).max(240.0));
+                    let left =
+                        egui::Rect::from_min_size(full.min, egui::vec2(left_w, full.height()));
+                    let right = egui::Rect::from_min_max(
+                        egui::pos2(left.max.x + GAP, full.min.y),
+                        full.max,
+                    );
                     // Draggable divider.
                     let divider = egui::Rect::from_min_max(
                         egui::pos2(left.max.x, full.min.y),
                         egui::pos2(left.max.x + GAP, full.max.y),
                     );
-                    let drag = ui.interact(divider, egui::Id::unique("split_divider"), egui::Sense::drag());
+                    let drag = ui.interact(
+                        divider,
+                        egui::Id::unique("split_divider"),
+                        egui::Sense::drag(),
+                    );
                     if drag.dragged() {
                         self.split_ratio = ((left_w + drag.drag_delta().x) / total).clamp(0.2, 0.8);
                     }
                     if drag.hovered() || drag.dragged() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                     }
-                    ui.painter().rect_filled(divider, 0.0, Color32::from_gray(42));
+                    ui.painter()
+                        .rect_filled(divider, 0.0, Color32::from_gray(42));
                     for (pane, view) in [(left, self.map_view), (right, View::Profile)] {
-                        let head = egui::Rect::from_min_size(pane.min, egui::vec2(pane.width(), HEADER));
-                        let body = egui::Rect::from_min_max(pane.min + egui::vec2(0.0, HEADER), pane.max);
+                        let head =
+                            egui::Rect::from_min_size(pane.min, egui::vec2(pane.width(), HEADER));
+                        let body =
+                            egui::Rect::from_min_max(pane.min + egui::vec2(0.0, HEADER), pane.max);
                         self.pane_header(ui, head, view);
                         let drawn = self.draw_pane(ui, body, view, &mut req);
                         if view != View::Profile {
@@ -1246,7 +1399,9 @@ impl eframe::App for App {
         if let Some(state) = &state {
             // The area box changed: the profile hides points outside it.
             let sig = self.crop.as_ref().filter(|c| c.on).map_or(0u64, |c| {
-                let mut h = c.poly.len() as u64 ^ c.zmin.to_bits() as u64 ^ ((c.zmax.to_bits() as u64) << 20);
+                let mut h = c.poly.len() as u64
+                    ^ c.zmin.to_bits() as u64
+                    ^ ((c.zmax.to_bits() as u64) << 20);
                 for p in &c.poly {
                     h = h.rotate_left(7) ^ p[0].to_bits() as u64 ^ ((p[1].to_bits() as u64) << 13);
                 }
@@ -1293,7 +1448,11 @@ fn pick_las() -> Option<String> {
 /// on Windows (eframe keeps its settings in a `data` folder inside it).
 fn user_folder() -> Option<std::path::PathBuf> {
     let dir = eframe::storage_dir(APP_ID)?;
-    Some(if dir.ends_with("data") { dir.parent()?.to_path_buf() } else { dir })
+    Some(if dir.ends_with("data") {
+        dir.parent()?.to_path_buf()
+    } else {
+        dir
+    })
 }
 
 /// LP360-style defaults, plus overrides from the first `classes.csv` found in
@@ -1347,19 +1506,30 @@ impl App {
     /// Developer hook: with LIDAR_SCREENSHOT=path set, save a screenshot of the
     /// app's own window after a few seconds and exit.
     fn dev_screenshot(&mut self, ctx: &egui::Context) {
-        let Ok(path) = std::env::var("LIDAR_SCREENSHOT") else { return };
+        let Ok(path) = std::env::var("LIDAR_SCREENSHOT") else {
+            return;
+        };
         ctx.request_repaint();
         self.dev_frames += 1;
-        let wait: u32 = std::env::var("LIDAR_SCREENSHOT_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+        let wait: u32 = std::env::var("LIDAR_SCREENSHOT_FRAMES")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(200);
         if self.dev_frames == wait {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::ScreenshotCallback::new(
-                move |img| {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                egui::ScreenshotCallback::new(move |img| {
                     let [w, h] = img.size;
-                    let _ = image::save_buffer(&path, img.as_raw(), w as u32, h as u32, image::ColorType::Rgba8);
+                    let _ = image::save_buffer(
+                        &path,
+                        img.as_raw(),
+                        w as u32,
+                        h as u32,
+                        image::ColorType::Rgba8,
+                    );
                     eprintln!("screenshot saved to {path}");
                     std::process::exit(0);
-                },
-            )));
+                }),
+            ));
         }
     }
 }
@@ -1405,16 +1575,24 @@ fn point_in_polygon(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
 
 /// The app icon, for the window title bar, taskbar and dock.
 fn app_icon() -> Option<egui::IconData> {
-    let img = image::load_from_memory(include_bytes!("../icons/256x256.png")).ok()?.to_rgba8();
+    let img = image::load_from_memory(include_bytes!("../icons/256x256.png"))
+        .ok()?
+        .to_rgba8();
     let (width, height) = img.dimensions();
-    Some(egui::IconData { rgba: img.into_raw(), width, height })
+    Some(egui::IconData {
+        rgba: img.into_raw(),
+        width,
+        height,
+    })
 }
 
 /// The main window: maximized with the app icon; `LIDAR_WINDOW=WxH` opens a
 /// fixed-size window instead (for testing).
 fn dev_viewport() -> egui::ViewportBuilder {
     let base = match app_icon() {
-        Some(icon) => egui::ViewportBuilder::default().with_icon(std::sync::Arc::new(icon)).with_drag_and_drop(true),
+        Some(icon) => egui::ViewportBuilder::default()
+            .with_icon(std::sync::Arc::new(icon))
+            .with_drag_and_drop(true),
         None => egui::ViewportBuilder::default().with_drag_and_drop(true),
     };
     let size = std::env::var("LIDAR_WINDOW").ok().and_then(|v| {

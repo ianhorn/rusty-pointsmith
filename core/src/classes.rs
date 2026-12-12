@@ -107,7 +107,9 @@ impl ClassTable {
                 continue;
             }
             let f: Vec<&str> = line.split(',').map(str::trim).collect();
-            let Some(id) = f.first().and_then(|s| s.parse::<u8>().ok()) else { continue };
+            let Some(id) = f.first().and_then(|s| s.parse::<u8>().ok()) else {
+                continue;
+            };
             if let Some(name) = f.get(1).filter(|s| !s.is_empty()) {
                 self.names[id as usize] = name.to_string();
             }
@@ -143,7 +145,10 @@ mod tests {
         assert!(t.menu_classes([]).contains(&68));
         assert!(t.menu_classes([]).contains(&69));
         assert_eq!(t.name(100), "Class 100");
-        assert_eq!(t.apply_csv("# comment\n100, Solar panel, 1,2,3\n28,Rooftop equipment\nbad"), 2);
+        assert_eq!(
+            t.apply_csv("# comment\n100, Solar panel, 1,2,3\n28,Rooftop equipment\nbad"),
+            2
+        );
         assert_eq!(t.name(100), "Solar panel");
         assert_eq!(t.color(100), [1, 2, 3]);
         assert_eq!(t.name(28), "Rooftop equipment");

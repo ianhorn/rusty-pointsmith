@@ -19,7 +19,13 @@ pub(crate) enum Shape {
 }
 
 impl Shape {
-    pub const ALL: [Shape; 5] = [Shape::Outline, Shape::Rectangle, Shape::Circle, Shape::Brush, Shape::Stamp];
+    pub const ALL: [Shape; 5] = [
+        Shape::Outline,
+        Shape::Rectangle,
+        Shape::Circle,
+        Shape::Brush,
+        Shape::Stamp,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -33,11 +39,17 @@ impl Shape {
 
     pub fn tip(self) -> &'static str {
         match self {
-            Shape::Outline => "Click corners around the points (in Plan you can also drag a rectangle)",
+            Shape::Outline => {
+                "Click corners around the points (in Plan you can also drag a rectangle)"
+            }
             Shape::Rectangle => "Drag a rectangle",
             Shape::Circle => "Drag from the center out to the edge",
-            Shape::Brush => "Paint over the points; the size is in screen pixels ([ and ] change it)",
-            Shape::Stamp => "Click to select everything inside a circle of the brush size ([ and ] change it)",
+            Shape::Brush => {
+                "Paint over the points; the size is in screen pixels ([ and ] change it)"
+            }
+            Shape::Stamp => {
+                "Click to select everything inside a circle of the brush size ([ and ] change it)"
+            }
         }
     }
 
@@ -54,10 +66,19 @@ impl Shape {
 
 /// A region of the screen, relative to the pane.
 enum Region {
-    Circle { c: Pos2, r: f32 },
+    Circle {
+        c: Pos2,
+        r: f32,
+    },
     Rect(Rect),
     /// A brush stroke, rasterised into a coarse mask so many points can be tested quickly.
-    Path { mask: Vec<bool>, origin: Pos2, cols: usize, rows: usize, bounds: Rect },
+    Path {
+        mask: Vec<bool>,
+        origin: Pos2,
+        cols: usize,
+        rows: usize,
+        bounds: Rect,
+    },
 }
 
 const CELL: f32 = 2.0;
@@ -68,11 +89,20 @@ impl Region {
         let rows = (pane.height() / CELL).ceil() as usize + 1;
         let mut mask = vec![false; cols * rows];
         let mut stamp = |c: Pos2| {
-            let (x0, x1) = (((c.x - r - pane.min.x) / CELL).floor(), ((c.x + r - pane.min.x) / CELL).ceil());
-            let (y0, y1) = (((c.y - r - pane.min.y) / CELL).floor(), ((c.y + r - pane.min.y) / CELL).ceil());
+            let (x0, x1) = (
+                ((c.x - r - pane.min.x) / CELL).floor(),
+                ((c.x + r - pane.min.x) / CELL).ceil(),
+            );
+            let (y0, y1) = (
+                ((c.y - r - pane.min.y) / CELL).floor(),
+                ((c.y + r - pane.min.y) / CELL).ceil(),
+            );
             for gy in (y0.max(0.0) as usize)..=(y1.max(0.0) as usize).min(rows - 1) {
                 for gx in (x0.max(0.0) as usize)..=(x1.max(0.0) as usize).min(cols - 1) {
-                    let p = Pos2::new(pane.min.x + (gx as f32 + 0.5) * CELL, pane.min.y + (gy as f32 + 0.5) * CELL);
+                    let p = Pos2::new(
+                        pane.min.x + (gx as f32 + 0.5) * CELL,
+                        pane.min.y + (gy as f32 + 0.5) * CELL,
+                    );
                     if p.distance(c) <= r {
                         mask[gy * cols + gx] = true;
                     }
@@ -91,7 +121,13 @@ impl Region {
                 }
             }
         }
-        Region::Path { mask, origin: pane.min, cols, rows, bounds: bounds.expand(r) }
+        Region::Path {
+            mask,
+            origin: pane.min,
+            cols,
+            rows,
+            bounds: bounds.expand(r),
+        }
     }
 
     fn bounds(&self) -> Rect {
@@ -106,7 +142,13 @@ impl Region {
         match self {
             Region::Circle { c, r } => p.distance_sq(*c) <= r * r,
             Region::Rect(r) => r.contains(p),
-            Region::Path { mask, origin, cols, rows, .. } => {
+            Region::Path {
+                mask,
+                origin,
+                cols,
+                rows,
+                ..
+            } => {
                 let gx = ((p.x - origin.x) / CELL).floor();
                 let gy = ((p.y - origin.y) / CELL).floor();
                 if gx < 0.0 || gy < 0.0 {
@@ -135,18 +177,34 @@ impl App {
                 let c = rect.center();
                 let region = match name.as_str() {
                     "rect" => Region::Rect(Rect::from_center_size(c, egui::vec2(500.0, 300.0))),
-                    "brush" => Region::brush(&[c - egui::vec2(300.0, 100.0), c, c + egui::vec2(300.0, 150.0)], self.brush_px, rect),
+                    "brush" => Region::brush(
+                        &[
+                            c - egui::vec2(300.0, 100.0),
+                            c,
+                            c + egui::vec2(300.0, 150.0),
+                        ],
+                        self.brush_px,
+                        rect,
+                    ),
                     _ => Region::Circle { c, r: 200.0 },
                 };
                 self.select_region(view, rect, &region, false);
             }
         }
-        if self.shape == Shape::Outline || pan_modifier(ui) || ui.input(|i| i.modifiers.alt) || self.cloud.is_none() {
+        if self.shape == Shape::Outline
+            || pan_modifier(ui)
+            || ui.input(|i| i.modifiers.alt)
+            || self.cloud.is_none()
+        {
             return;
         }
         if !ui.ctx().egui_wants_keyboard_input() && self.shape.uses_brush_size() {
-            let (smaller, larger) =
-                ui.input(|i| (i.key_pressed(egui::Key::OpenBracket), i.key_pressed(egui::Key::CloseBracket)));
+            let (smaller, larger) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::OpenBracket),
+                    i.key_pressed(egui::Key::CloseBracket),
+                )
+            });
             if smaller {
                 self.brush_px = (self.brush_px - 4.0).max(2.0);
             }
@@ -173,7 +231,10 @@ impl App {
                         let region = if self.shape == Shape::Rectangle {
                             Region::Rect(Rect::from_two_pos(a, b))
                         } else {
-                            Region::Circle { c: a, r: a.distance(b) }
+                            Region::Circle {
+                                c: a,
+                                r: a.distance(b),
+                            }
                         };
                         let b = region.bounds();
                         if b.width() >= 4.0 && b.height() >= 4.0 {
@@ -207,7 +268,15 @@ impl App {
             Shape::Stamp => {
                 if response.clicked_by(primary) {
                     if let Some(p) = pos {
-                        self.select_region(view, rect, &Region::Circle { c: p, r: self.brush_px }, false);
+                        self.select_region(
+                            view,
+                            rect,
+                            &Region::Circle {
+                                c: p,
+                                r: self.brush_px,
+                            },
+                            false,
+                        );
                         self.maybe_auto_apply(req);
                     }
                 }
@@ -237,8 +306,10 @@ impl App {
                     if w <= 1e-6 {
                         continue;
                     }
-                    let x = cx + (m[0][0] * p[0] + m[1][0] * p[1] + m[2][0] * p[2] + m[3][0]) / w * hw;
-                    let y = cy - (m[0][1] * p[0] + m[1][1] * p[1] + m[2][1] * p[2] + m[3][1]) / w * hh;
+                    let x =
+                        cx + (m[0][0] * p[0] + m[1][0] * p[1] + m[2][0] * p[2] + m[3][0]) / w * hw;
+                    let y =
+                        cy - (m[0][1] * p[0] + m[1][1] * p[1] + m[2][1] * p[2] + m[3][1]) / w * hh;
                     if x < b.min.x || x > b.max.x || y < b.min.y || y > b.max.y {
                         continue;
                     }
@@ -278,7 +349,11 @@ impl App {
             out.dedup();
         }
         // In Plan the outline stays on screen (in map coordinates) until applied or cleared.
-        let outline = if view == View::Plan { self.plan_outline(region, rect) } else { Vec::new() };
+        let outline = if view == View::Plan {
+            self.plan_outline(region, rect)
+        } else {
+            Vec::new()
+        };
         self.set_selection(out, view, outline);
     }
 
@@ -289,7 +364,12 @@ impl App {
             [m[0], m[1], 0.0]
         };
         match region {
-            Region::Rect(r) => vec![w(r.left_top()), w(r.right_top()), w(r.right_bottom()), w(r.left_bottom())],
+            Region::Rect(r) => vec![
+                w(r.left_top()),
+                w(r.right_top()),
+                w(r.right_bottom()),
+                w(r.left_bottom()),
+            ],
             Region::Circle { c, r } => (0..48)
                 .map(|k| {
                     let a = k as f32 / 48.0 * std::f32::consts::TAU;
@@ -301,12 +381,22 @@ impl App {
     }
 
     /// The shape being dragged and the brush ring under the cursor.
-    pub(crate) fn shape_overlay(&self, painter: &egui::Painter, response: &egui::Response, tool: Tool) {
+    pub(crate) fn shape_overlay(
+        &self,
+        painter: &egui::Painter,
+        response: &egui::Response,
+        tool: Tool,
+    ) {
         if tool == Tool::Area {
             if let Some((a, b)) = self.area_drag_scr {
                 let orange = Color32::from_rgb(255, 170, 60);
                 if self.area_shape == AreaShape::Rectangle {
-                    painter.rect_stroke(Rect::from_two_pos(a, b), 0.0, Stroke::new(2.0, orange), egui::StrokeKind::Middle);
+                    painter.rect_stroke(
+                        Rect::from_two_pos(a, b),
+                        0.0,
+                        Stroke::new(2.0, orange),
+                        egui::StrokeKind::Middle,
+                    );
                 } else {
                     painter.circle_stroke(a, a.distance(b), Stroke::new(2.0, orange));
                     painter.circle_filled(a, 3.0, orange);
@@ -322,7 +412,12 @@ impl App {
         match self.shape {
             Shape::Rectangle => {
                 if let Some((a, b)) = self.shape_drag {
-                    painter.rect_stroke(Rect::from_two_pos(a, b), 0.0, stroke, egui::StrokeKind::Middle);
+                    painter.rect_stroke(
+                        Rect::from_two_pos(a, b),
+                        0.0,
+                        stroke,
+                        egui::StrokeKind::Middle,
+                    );
                 }
             }
             Shape::Circle => {
@@ -334,9 +429,15 @@ impl App {
             Shape::Brush | Shape::Stamp => {
                 if self.shape == Shape::Brush && self.brush_path.len() > 1 {
                     let paint = Color32::from_rgba_unmultiplied(90, 230, 130, 70);
-                    painter.add(egui::Shape::line(self.brush_path.clone(), Stroke::new(2.0 * self.brush_px, paint)));
+                    painter.add(egui::Shape::line(
+                        self.brush_path.clone(),
+                        Stroke::new(2.0 * self.brush_px, paint),
+                    ));
                 }
-                let cursor = response.ctx.input(|i| i.pointer.latest_pos()).filter(|p| response.rect.contains(*p));
+                let cursor = response
+                    .ctx
+                    .input(|i| i.pointer.latest_pos())
+                    .filter(|p| response.rect.contains(*p));
                 if let Some(c) = cursor {
                     painter.circle_stroke(c, self.brush_px, stroke);
                     painter.circle_filled(c, 2.0, green);
@@ -369,9 +470,15 @@ impl AreaShape {
 
     pub fn tip(self) -> &'static str {
         match self {
-            AreaShape::Polygon => "Click corners; Enter or double-click closes. In Plan a drag draws a rectangle.",
-            AreaShape::Rectangle => "Drag from one corner to the opposite one (3D: on the ground at the view's height)",
-            AreaShape::Circle => "Drag from the center out to the edge (3D: on the ground at the view's height)",
+            AreaShape::Polygon => {
+                "Click corners; Enter or double-click closes. In Plan a drag draws a rectangle."
+            }
+            AreaShape::Rectangle => {
+                "Drag from one corner to the opposite one (3D: on the ground at the view's height)"
+            }
+            AreaShape::Circle => {
+                "Drag from the center out to the edge (3D: on the ground at the view's height)"
+            }
         }
     }
 }
@@ -383,10 +490,12 @@ pub(crate) fn offset_polygon(poly: &[[f32; 2]], d: f32) -> Vec<[f32; 2]> {
         return poly.to_vec();
     }
     // Which way is outward depends on the winding.
-    let area2: f32 = (0..n).map(|i| {
-        let (a, b) = (poly[i], poly[(i + 1) % n]);
-        a[0] * b[1] - b[0] * a[1]
-    }).sum();
+    let area2: f32 = (0..n)
+        .map(|i| {
+            let (a, b) = (poly[i], poly[(i + 1) % n]);
+            a[0] * b[1] - b[0] * a[1]
+        })
+        .sum();
     let side = if area2 >= 0.0 { 1.0 } else { -1.0 };
     let normal = |a: [f32; 2], b: [f32; 2]| {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
@@ -407,8 +516,18 @@ pub(crate) fn offset_polygon(poly: &[[f32; 2]], d: f32) -> Vec<[f32; 2]> {
 impl App {
     /// Mouse handling for the Area box tool's Rectangle and Circle shapes, and for dragging
     /// the corners of an existing area box in Plan.
-    pub(crate) fn area_input(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect, view: View) {
-        if pan_modifier(ui) || ui.input(|i| i.modifiers.alt) || self.cloud.is_none() || !self.crop_draft.is_empty() {
+    pub(crate) fn area_input(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        rect: Rect,
+        view: View,
+    ) {
+        if pan_modifier(ui)
+            || ui.input(|i| i.modifiers.alt)
+            || self.cloud.is_none()
+            || !self.crop_draft.is_empty()
+        {
             return;
         }
         let primary = egui::PointerButton::Primary;
@@ -416,7 +535,10 @@ impl App {
         let to_world = |app: &App, p: Pos2| -> Option<[f32; 2]> {
             match view {
                 View::Plan => Some(app.plan_cam.screen_to_world(p, rect)),
-                View::Scene => app.camera.unproject_to_plane(p, rect, app.camera.target[2]).map(|w| [w[0], w[1]]),
+                View::Scene => app
+                    .camera
+                    .unproject_to_plane(p, rect, app.camera.target[2])
+                    .map(|w| [w[0], w[1]]),
                 View::Profile => None,
             }
         };
@@ -458,16 +580,25 @@ impl App {
             }
         }
         if response.drag_stopped_by(primary) {
-            let Some((a, b)) = self.area_drag_scr.take() else { return };
+            let Some((a, b)) = self.area_drag_scr.take() else {
+                return;
+            };
             if a.distance(b) < 6.0 {
                 return;
             }
             let (Some(wa), Some(wb)) = (to_world(self, a), to_world(self, b)) else {
-                self.status = "The view is too flat to place that on the ground; tilt it down and try again".into();
+                self.status =
+                    "The view is too flat to place that on the ground; tilt it down and try again"
+                        .into();
                 return;
             };
             let poly: Vec<[f32; 2]> = match self.area_shape {
-                AreaShape::Rectangle => vec![[wa[0], wa[1]], [wb[0], wa[1]], [wb[0], wb[1]], [wa[0], wb[1]]],
+                AreaShape::Rectangle => vec![
+                    [wa[0], wa[1]],
+                    [wb[0], wa[1]],
+                    [wb[0], wb[1]],
+                    [wa[0], wb[1]],
+                ],
                 _ => {
                     let r = (wb[0] - wa[0]).hypot(wb[1] - wa[1]);
                     let n = crate::renderer::MAX_CROP_VERTICES;
@@ -489,15 +620,26 @@ impl App {
     /// Screen positions of the area box's corner handles: (corner, position, height).
     /// In 3D every corner has a handle on the top and on the bottom ring.
     pub(crate) fn crop_handles(&self, view: View, rect: Rect) -> Vec<(usize, Pos2, f32)> {
-        let Some(c) = &self.crop else { return Vec::new() };
+        let Some(c) = &self.crop else {
+            return Vec::new();
+        };
         match view {
-            View::Plan => c.poly.iter().enumerate().map(|(k, w)| (k, self.plan_cam.world_to_screen(*w, rect), 0.0)).collect(),
+            View::Plan => c
+                .poly
+                .iter()
+                .enumerate()
+                .map(|(k, w)| (k, self.plan_cam.world_to_screen(*w, rect), 0.0))
+                .collect(),
             View::Scene => c
                 .poly
                 .iter()
                 .enumerate()
                 .flat_map(|(k, w)| [c.zmax, c.zmin].into_iter().map(move |z| (k, w, z)))
-                .filter_map(|(k, w, z)| self.camera.project([w[0], w[1], z], rect).map(|s| (k, s, z)))
+                .filter_map(|(k, w, z)| {
+                    self.camera
+                        .project([w[0], w[1], z], rect)
+                        .map(|s| (k, s, z))
+                })
                 .collect(),
             View::Profile => Vec::new(),
         }
@@ -505,7 +647,13 @@ impl App {
 
     /// Start dragging a corner of the area box when a drag begins on its handle. Called before
     /// the camera handles the same drag, so grabbing a corner never also spins the view.
-    pub(crate) fn area_pre_grab(&mut self, ui: &egui::Ui, response: &egui::Response, rect: Rect, view: View) {
+    pub(crate) fn area_pre_grab(
+        &mut self,
+        ui: &egui::Ui,
+        response: &egui::Response,
+        rect: Rect,
+        view: View,
+    ) {
         if self.crop.is_none()
             || !self.crop_draft.is_empty()
             || pan_modifier(ui)
@@ -514,7 +662,12 @@ impl App {
         {
             return;
         }
-        let Some(start) = ui.input(|i| i.pointer.press_origin()).or(response.interact_pointer_pos()) else { return };
+        let Some(start) = ui
+            .input(|i| i.pointer.press_origin())
+            .or(response.interact_pointer_pos())
+        else {
+            return;
+        };
         let nearest = self
             .crop_handles(view, rect)
             .into_iter()

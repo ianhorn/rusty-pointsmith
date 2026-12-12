@@ -21,9 +21,18 @@ fn main() {
                 .split('/')
                 .filter_map(|s| s.parse().ok())
                 .collect();
-            let (z, x, y) = (nums.get(0).copied().unwrap_or(0), nums.get(1).copied().unwrap_or(0), nums.get(2).copied().unwrap_or(0));
-            let h = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791)) as u64;
-            let base = [60 + (h % 150) as u8, 60 + ((h >> 8) % 150) as u8, 60 + ((h >> 16) % 150) as u8];
+            let (z, x, y) = (
+                nums.get(0).copied().unwrap_or(0),
+                nums.get(1).copied().unwrap_or(0),
+                nums.get(2).copied().unwrap_or(0),
+            );
+            let h = (x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663) ^ z.wrapping_mul(83492791))
+                as u64;
+            let base = [
+                60 + (h % 150) as u8,
+                60 + ((h >> 8) % 150) as u8,
+                60 + ((h >> 16) % 150) as u8,
+            ];
             let img = image::RgbaImage::from_fn(256, 256, |px, py| {
                 if px < 2 || py < 2 {
                     image::Rgba([255, 255, 255, 255]) // tile edge
@@ -34,8 +43,12 @@ fn main() {
                 }
             });
             let mut png = Vec::new();
-            img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", png.len());
+            img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                png.len()
+            );
             let _ = stream.write_all(head.as_bytes());
             let _ = stream.write_all(&png);
         });

@@ -27,13 +27,20 @@ fn main() {
     let before = cloud.classes.clone();
     let idx: Vec<u32> = (0..cloud.len() as u32).step_by(1000).collect();
     let rec = cloud.reclassify(&idx, 27);
-    println!("changed {} of {} points to class 27", rec.indices.len(), cloud.len());
+    println!(
+        "changed {} of {} points to class 27",
+        rec.indices.len(),
+        cloud.len()
+    );
 
     // In-place save of the COPY (COPC files refuse this by design).
     let t = Instant::now();
     match cloud.save() {
         Ok(n) => {
-            println!("in-place save of the copy: {n} points in {:.1}s", t.elapsed().as_secs_f32());
+            println!(
+                "in-place save of the copy: {n} points in {:.1}s",
+                t.elapsed().as_secs_f32()
+            );
             let re = PointCloud::load_las(&work).unwrap();
             assert_eq!(re.len(), cloud.len());
             assert_eq!(re.classes, cloud.classes);
@@ -48,12 +55,19 @@ fn main() {
         let dst = scratch.join(format!("converted.{ext}"));
         let t = Instant::now();
         let n = cloud.save_as(&dst).unwrap();
-        println!("save_as .{ext}: {n} points in {:.1}s", t.elapsed().as_secs_f32());
+        println!(
+            "save_as .{ext}: {n} points in {:.1}s",
+            t.elapsed().as_secs_f32()
+        );
         let re = PointCloud::load_las(&dst).unwrap();
         assert_eq!(re.len(), cloud.len(), "point count changed");
         assert_eq!(re.classes, cloud.classes, "classes differ after reload");
         assert_eq!(re.positions, cloud.positions, "positions changed");
-        let changed = before.iter().zip(&re.classes).filter(|(a, b)| a != b).count();
+        let changed = before
+            .iter()
+            .zip(&re.classes)
+            .filter(|(a, b)| a != b)
+            .count();
         println!("  reload OK: {changed} classes differ from the original, positions identical");
     }
     let _ = std::fs::remove_file(&work);

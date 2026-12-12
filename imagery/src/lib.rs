@@ -3,9 +3,9 @@
 //! in the point cloud's own coordinate system, so no client-side
 //! reprojection is needed.
 
-pub mod proj;
 mod arcgis;
 mod geotiff;
+pub mod proj;
 mod rangeio;
 mod tiles;
 pub use proj::Projection;
@@ -149,7 +149,15 @@ impl Request {
             Source::GeoTiff { path } => path.clone(),
             Source::Wms { url, layers } => {
                 let base = url.trim();
-                let sep = if base.contains('?') { if base.ends_with('?') || base.ends_with('&') { "" } else { "&" } } else { "?" };
+                let sep = if base.contains('?') {
+                    if base.ends_with('?') || base.ends_with('&') {
+                        ""
+                    } else {
+                        "&"
+                    }
+                } else {
+                    "?"
+                };
                 let fmt = match self.format {
                     Format::Jpeg => "image/jpeg",
                     Format::Png => "image/png",
@@ -209,7 +217,11 @@ impl Cache {
         std::fs::read_dir(&self.dir)
             .map(|rd| {
                 rd.flatten()
-                    .filter(|e| e.path().extension().is_some_and(|x| x == "img" || x == "tile" || x == "blk" || x == "meta"))
+                    .filter(|e| {
+                        e.path()
+                            .extension()
+                            .is_some_and(|x| x == "img" || x == "tile" || x == "blk" || x == "meta")
+                    })
                     .filter_map(|e| e.metadata().ok())
                     .map(|m| m.len())
                     .sum()
@@ -221,7 +233,10 @@ impl Cache {
     pub fn clear(&self) -> std::io::Result<usize> {
         let mut n = 0;
         for e in std::fs::read_dir(&self.dir)?.flatten() {
-            if e.path().extension().is_some_and(|x| x == "img" || x == "tile" || x == "blk" || x == "meta") {
+            if e.path()
+                .extension()
+                .is_some_and(|x| x == "img" || x == "tile" || x == "blk" || x == "meta")
+            {
                 std::fs::remove_file(e.path())?;
                 n += 1;
             }
@@ -231,9 +246,17 @@ impl Cache {
 }
 
 fn decode(bytes: &[u8], extent: Extent) -> Result<Image, Error> {
-    let img = image::load_from_memory(bytes).map_err(|e| Error::Decode(e.to_string()))?.to_rgba8();
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| Error::Decode(e.to_string()))?
+        .to_rgba8();
     let (width, height) = img.dimensions();
-    Ok(Image { extent, width, height, rgba: img.into_raw(), warning: None })
+    Ok(Image {
+        extent,
+        width,
+        height,
+        rgba: img.into_raw(),
+        warning: None,
+    })
 }
 
 pub(crate) fn download(url: &str) -> Result<Vec<u8>, Error> {
@@ -242,7 +265,10 @@ pub(crate) fn download(url: &str) -> Result<Vec<u8>, Error> {
 
 /// A short text response, such as a service's JSON description.
 pub(crate) fn download_text(url: &str, timeout: Duration) -> Result<String, Error> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(timeout)).build().into();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(timeout))
+        .build()
+        .into();
     agent
         .get(url)
         .header("User-Agent", "rusty-pointsmith")
@@ -282,7 +308,9 @@ pub(crate) fn download_within(url: &str, timeout: Duration) -> Result<Vec<u8>, E
         .map_err(|e| Error::Http(e.to_string()))?;
     if status >= 400 || !content_type.starts_with("image/") {
         let text: String = String::from_utf8_lossy(&body).chars().take(300).collect();
-        return Err(Error::Service(format!("service returned HTTP {status} ({content_type}): {text}")));
+        return Err(Error::Service(format!(
+            "service returned HTTP {status} ({content_type}): {text}"
+        )));
     }
     Ok(body)
 }
@@ -313,7 +341,13 @@ pub fn fetch(req: &Request, cache: Option<&Cache>) -> Result<Image, Error> {
 /// answer (see [`arcgis`]). Tiles need the point cloud's projection.
 fn fetch_arcgis(req: &Request, url: &str, cache: Option<&Cache>) -> Result<Image, Error> {
     let base = arcgis::base(url);
-    let tiles = || if req.proj.is_some() { arcgis::tile_cache(&base) } else { None };
+    let tiles = || {
+        if req.proj.is_some() {
+            arcgis::tile_cache(&base)
+        } else {
+            None
+        }
+    };
     let from_tiles = |t: arcgis::TileCache, why: &str| -> Result<Image, Error> {
         let mut img = tiles::fetch_xyz(req, &t.template, t.max_zoom, cache)?;
         let note = format!("{why}, so its tile cache was used instead.");
@@ -330,7 +364,11 @@ fn fetch_arcgis(req: &Request, url: &str, cache: Option<&Cache>) -> Result<Image
     }
     // With a fallback ready, don't wait the full 90 s for the export.
     let fallback = tiles();
-    let timeout = if fallback.is_some() { arcgis::EXPORT_TIMEOUT_WITH_FALLBACK } else { Duration::from_secs(90) };
+    let timeout = if fallback.is_some() {
+        arcgis::EXPORT_TIMEOUT_WITH_FALLBACK
+    } else {
+        Duration::from_secs(90)
+    };
     match fetch_export(req, cache, timeout) {
         Ok(img) => Ok(img),
         Err(e @ (Error::Http(_) | Error::Service(_))) => match fallback {
@@ -375,7 +413,10 @@ mod tests {
             source,
             format: Format::Jpeg,
             epsg: 3089,
-            extent: Extent { min: [5275000.0, 3905000.0], max: [5280000.0, 3910000.0] },
+            extent: Extent {
+                min: [5275000.0, 3905000.0],
+                max: [5280000.0, 3910000.0],
+            },
             size: [1024, 1024],
             proj: None,
         }
@@ -383,29 +424,47 @@ mod tests {
 
     #[test]
     fn arcgis_urls() {
-        let u = req(Source::ArcGis { url: "https://x.example/arcgis/rest/services/Img/MapServer/".into() }).url();
+        let u = req(Source::ArcGis {
+            url: "https://x.example/arcgis/rest/services/Img/MapServer/".into(),
+        })
+        .url();
         assert_eq!(
             u,
             "https://x.example/arcgis/rest/services/Img/MapServer/export?bbox=5275000,3905000,5280000,3910000\
              &bboxSR=3089&imageSR=3089&size=1024,1024&format=jpg&transparent=false&f=image"
         );
-        let u = req(Source::ArcGis { url: "https://x.example/rest/services/Img/ImageServer".into() }).url();
+        let u = req(Source::ArcGis {
+            url: "https://x.example/rest/services/Img/ImageServer".into(),
+        })
+        .url();
         assert!(u.contains("/ImageServer/exportImage?bbox="));
     }
 
     #[test]
     fn wms_urls() {
-        let u = req(Source::Wms { url: "https://x.example/wms".into(), layers: "a b,c".into() }).url();
-        assert!(u.starts_with("https://x.example/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=a%20b,c"));
+        let u = req(Source::Wms {
+            url: "https://x.example/wms".into(),
+            layers: "a b,c".into(),
+        })
+        .url();
+        assert!(u.starts_with(
+            "https://x.example/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=a%20b,c"
+        ));
         assert!(u.contains("SRS=EPSG:3089"));
         assert!(u.ends_with("FORMAT=image/jpeg"));
-        let u = req(Source::Wms { url: "https://x.example/wms?map=foo".into(), layers: "l".into() }).url();
+        let u = req(Source::Wms {
+            url: "https://x.example/wms?map=foo".into(),
+            layers: "l".into(),
+        })
+        .url();
         assert!(u.contains("?map=foo&SERVICE=WMS"));
     }
 
     #[test]
     fn keys_depend_on_the_request() {
-        let a = req(Source::ArcGis { url: "https://x.example/MapServer".into() });
+        let a = req(Source::ArcGis {
+            url: "https://x.example/MapServer".into(),
+        });
         let mut b = a.clone();
         assert_eq!(a.cache_key(), b.cache_key());
         b.extent.max[0] += 1.0;
@@ -417,9 +476,15 @@ mod tests {
 
     #[test]
     fn size_keeps_aspect() {
-        let e = Extent { min: [0.0, 0.0], max: [200.0, 100.0] };
+        let e = Extent {
+            min: [0.0, 0.0],
+            max: [200.0, 100.0],
+        };
         assert_eq!(e.size_for(1000), [1000, 500]);
-        let e = Extent { min: [0.0, 0.0], max: [100.0, 200.0] };
+        let e = Extent {
+            min: [0.0, 0.0],
+            max: [100.0, 200.0],
+        };
         assert_eq!(e.size_for(1000), [500, 1000]);
     }
 
@@ -429,12 +494,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let cache = Cache::new(&dir);
-        let r = req(Source::ArcGis { url: "https://unreachable.invalid/MapServer".into() });
+        let r = req(Source::ArcGis {
+            url: "https://unreachable.invalid/MapServer".into(),
+        });
         // Seed the cache with a tiny PNG; fetch must succeed without touching the network.
         let mut png = Vec::new();
-        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255])))
-            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
+        image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            2,
+            2,
+            image::Rgba([10, 20, 30, 255]),
+        ))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
         std::fs::write(dir.join(format!("{}.img", r.cache_key())), &png).unwrap();
         assert!(cache.contains(&r));
         let img = fetch(&r, Some(&cache)).unwrap();

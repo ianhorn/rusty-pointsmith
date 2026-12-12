@@ -20,10 +20,26 @@ enum Choice {
 
 impl Choice {
     const ALL: [(Choice, &str, &str); 4] = [
-        (Choice::BareEarth, "Bare earth (DEM)", "Ground points (class 2), interpolated across gaps"),
-        (Choice::Highest, "Surface model (DSM)", "The highest point in each cell: roofs, canopy, wires. Noise (7, 18) is left out"),
-        (Choice::Classes, "Chosen classes", "The highest point in each cell among the classes you tick"),
-        (Choice::Height, "Height above ground (HAG)", "Surface model minus bare earth"),
+        (
+            Choice::BareEarth,
+            "Bare earth (DEM)",
+            "Ground points (class 2), interpolated across gaps",
+        ),
+        (
+            Choice::Highest,
+            "Surface model (DSM)",
+            "The highest point in each cell: roofs, canopy, wires. Noise (7, 18) is left out",
+        ),
+        (
+            Choice::Classes,
+            "Chosen classes",
+            "The highest point in each cell among the classes you tick",
+        ),
+        (
+            Choice::Height,
+            "Height above ground (HAG)",
+            "Surface model minus bare earth",
+        ),
     ];
 
     fn suffix(self) -> &'static str {
@@ -81,7 +97,11 @@ impl App {
         self.export.present = (0..=255u8).filter(|&c| seen[c as usize]).collect();
         if self.export.cell == 0.0 {
             // 2 ft, or 1 m for metric files.
-            self.export.cell = if self.unit_metres().is_some_and(|u| u < 0.9) { 2.0 } else { 1.0 };
+            self.export.cell = if self.unit_metres().is_some_and(|u| u < 0.9) {
+                2.0
+            } else {
+                1.0
+            };
         }
         self.export.open = true;
     }
@@ -101,7 +121,12 @@ impl App {
             Choice::Classes => Kind::Classes(Box::new(e.classes)),
             Choice::Height => Kind::HeightAboveGround,
         };
-        Options { kind, cell: e.cell, fill_gaps: e.fill[e.choice as usize], area }
+        Options {
+            kind,
+            cell: e.cell,
+            fill_gaps: e.fill[e.choice as usize],
+            area,
+        }
     }
 
     /// Gather the points now and grid and write them in the background.
@@ -109,7 +134,12 @@ impl App {
         let Some(cloud) = &self.cloud else { return };
         // Height above ground isn't an elevation, so it gets no height system.
         let vertical_epsg = (self.export.choice != Choice::Height)
-            .then(|| cloud.crs_wkt.as_deref().and_then(pointsmith_core::crs::vertical_epsg_from_wkt))
+            .then(|| {
+                cloud
+                    .crs_wkt
+                    .as_deref()
+                    .and_then(pointsmith_core::crs::vertical_epsg_from_wkt)
+            })
             .flatten();
         let georef = Georef {
             vertical_epsg,
@@ -129,7 +159,12 @@ impl App {
                 } else {
                     ""
                 };
-                Ok(format!("Exported a {} x {} surface to {}{note}", s.cols, s.rows, path.display()))
+                Ok(format!(
+                    "Exported a {} x {} surface to {}{note}",
+                    s.cols,
+                    s.rows,
+                    path.display()
+                ))
             });
             let _ = tx.send(result);
             ctx.request_repaint();
@@ -142,11 +177,17 @@ impl App {
     fn choose_export_file(&mut self, ctx: &egui::Context) {
         let format = self.export.format;
         let source = self.cloud.as_ref().and_then(|c| c.source_path());
-        let stem = source.and_then(|p| p.file_stem()).map_or("surface".into(), |s| s.to_string_lossy().into_owned());
+        let stem = source
+            .and_then(|p| p.file_stem())
+            .map_or("surface".into(), |s| s.to_string_lossy().into_owned());
         let mut dialog = rfd::FileDialog::new()
             .set_title("Export surface")
             .add_filter(format.label(), &[format.extension()])
-            .set_file_name(format!("{stem}_{}.{}", self.export.choice.suffix(), format.extension()));
+            .set_file_name(format!(
+                "{stem}_{}.{}",
+                self.export.choice.suffix(),
+                format.extension()
+            ));
         if let Some(dir) = source.and_then(|p| p.parent()) {
             dialog = dialog.set_directory(dir);
         }
@@ -162,7 +203,10 @@ impl App {
     pub(crate) fn demo_export(&mut self, ctx: &egui::Context, path: PathBuf) {
         self.open_export();
         let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        self.export.format = Format::ALL.into_iter().find(|f| f.extension() == ext).unwrap_or(Format::Cog);
+        self.export.format = Format::ALL
+            .into_iter()
+            .find(|f| f.extension() == ext)
+            .unwrap_or(Format::Cog);
         self.export.choice = match std::env::var("LIDAR_DEMO_SURFACE").as_deref() {
             Ok("dsm") => Choice::Highest,
             Ok("hag") => Choice::Height,
@@ -176,7 +220,9 @@ impl App {
             let result = match rx.try_recv() {
                 Ok(r) => Some(r),
                 Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => Some(Err("the export stopped unexpectedly".to_string())),
+                Err(TryRecvError::Disconnected) => {
+                    Some(Err("the export stopped unexpectedly".to_string()))
+                }
             };
             if let Some(result) = result {
                 self.export.running = None;
@@ -192,7 +238,12 @@ impl App {
             None => "units",
         };
         let has_area = self.crop.is_some();
-        let present: Vec<(u8, String)> = self.export.present.iter().map(|&c| (c, self.classes.label(c))).collect();
+        let present: Vec<(u8, String)> = self
+            .export
+            .present
+            .iter()
+            .map(|&c| (c, self.classes.label(c)))
+            .collect();
         let running = self.export.running.is_some();
         let mut open = true;
         let mut go = false;
