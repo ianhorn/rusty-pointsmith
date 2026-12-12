@@ -5,6 +5,7 @@
 
 use std::path::Path;
 
+#[derive(Clone)]
 pub struct ClassTable {
     names: Vec<String>,
     colors: Vec<[u8; 3]>,
@@ -75,6 +76,12 @@ impl ClassTable {
 
     pub fn color(&self, class: u8) -> [u8; 3] {
         self.colors[class as usize]
+    }
+
+    /// Name and color a class.
+    pub fn set(&mut self, class: u8, name: &str, color: [u8; 3]) {
+        self.names[class as usize] = name.to_string();
+        self.colors[class as usize] = color;
     }
 
     /// `"27 Vehicles"`, for menus.

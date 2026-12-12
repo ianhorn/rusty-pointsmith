@@ -141,10 +141,12 @@ impl App {
                     .and_then(pointsmith_core::crs::vertical_epsg_from_wkt)
             })
             .flatten();
+        // A system chosen in Settings replaces the file's.
+        let chosen = self.chosen_crs();
         let georef = Georef {
             vertical_epsg,
-            epsg: cloud.crs_epsg,
-            wkt: cloud.crs_wkt.clone(),
+            epsg: chosen.or(cloud.crs_epsg),
+            wkt: cloud.crs_wkt.clone().filter(|_| chosen.is_none()),
             unit_metres: self.unit_metres().unwrap_or(1.0),
         };
         let format = self.export.format;

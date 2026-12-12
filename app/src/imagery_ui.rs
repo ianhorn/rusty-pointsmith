@@ -255,24 +255,33 @@ impl ImageryState {
         self.projection.as_deref()
     }
 
-    pub fn on_cloud_loaded(&mut self, cloud: &PointCloud) {
-        if let Some(code) = cloud.crs_epsg {
+    /// The coordinate system of `cloud`: `chosen` if given, else what the file says.
+    /// Imagery fetched for another system is dropped.
+    pub fn set_crs(&mut self, cloud: &PointCloud, chosen: Option<u32>) {
+        if let Some(code) = chosen.or(cloud.crs_epsg) {
             self.epsg = service_epsg(code);
         }
-        self.projection = cloud
-            .crs_wkt
-            .as_deref()
-            .and_then(pointsmith_imagery::Projection::from_wkt)
-            .or_else(|| {
-                cloud
-                    .crs_epsg
-                    .and_then(pointsmith_imagery::Projection::from_epsg)
-            })
-            .map(std::sync::Arc::new);
+        let projection = match chosen {
+            Some(code) => pointsmith_imagery::Projection::from_epsg(code),
+            None => cloud
+                .crs_wkt
+                .as_deref()
+                .and_then(pointsmith_imagery::Projection::from_wkt)
+                .or_else(|| {
+                    cloud
+                        .crs_epsg
+                        .and_then(pointsmith_imagery::Projection::from_epsg)
+                }),
+        };
+        self.projection = projection.map(std::sync::Arc::new);
         self.loaded = None;
         self.area = None;
         self.pending = None;
         self.view_seen = None;
+    }
+
+    pub fn on_cloud_loaded(&mut self, cloud: &PointCloud) {
+        self.set_crs(cloud, None);
         // Median ground elevation: the starting height for the flat plane. The median, not the
         // mean, so a few stray ground points far above or below the surface do not move it.
         let mut ground: Vec<f32> = cloud

@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, RichText};
 use pointsmith_core::{FLAG_KEY_POINT, FLAG_OVERLAP, FLAG_SYNTHETIC, FLAG_WITHHELD, Side};
 
 use crate::camera::InputMode;
+use crate::keys::Command;
 use crate::{Action, App, Layout, Requests, Tool, View, WidthMode};
 
 pub(crate) const ACCENT: Color32 = Color32::from_rgb(90, 190, 255);
@@ -40,14 +41,15 @@ impl Tool {
         }
     }
 
-    pub fn key(self) -> &'static str {
+    /// The shortcut that selects the tool; which key that is can be changed in Settings.
+    pub fn command(self) -> Command {
         match self {
-            Tool::Navigate => "V",
-            Tool::Identify => "I",
-            Tool::Area => "A",
-            Tool::Section => "S",
-            Tool::Classify => "C",
-            Tool::Measure => "M",
+            Tool::Navigate => Command::Navigate,
+            Tool::Identify => Command::Identify,
+            Tool::Area => Command::Area,
+            Tool::Section => Command::Section,
+            Tool::Classify => Command::Classify,
+            Tool::Measure => Command::Measure,
         }
     }
 
@@ -191,31 +193,37 @@ impl App {
     }
 
     pub fn handle_shortcuts(&mut self, ui: &egui::Ui, req: &mut Requests) {
-        if ui.ctx().egui_wants_keyboard_input() {
+        // While Settings waits for a new key, that key press is not a shortcut.
+        if ui.ctx().egui_wants_keyboard_input() || self.dialog.capturing.is_some() {
             return;
+        }
+        if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Comma)) {
+            self.dialog.open = !self.dialog.open;
         }
         let pressed = |ui: &egui::Ui, k: egui::Key| {
             ui.input(|i| i.key_pressed(k) && !i.modifiers.command && !i.modifiers.alt)
         };
-        for (key, tool) in [
-            (egui::Key::V, Tool::Navigate),
-            (egui::Key::I, Tool::Identify),
-            (egui::Key::A, Tool::Area),
-            (egui::Key::S, Tool::Section),
-            (egui::Key::C, Tool::Classify),
-            (egui::Key::M, Tool::Measure),
+        let keymap = self.keymap.clone();
+        let hit = |ui: &egui::Ui, command: Command| pressed(ui, keymap.key(command));
+        for tool in [
+            Tool::Navigate,
+            Tool::Identify,
+            Tool::Area,
+            Tool::Section,
+            Tool::Classify,
+            Tool::Measure,
         ] {
-            if pressed(ui, key) {
+            if hit(ui, tool.command()) {
                 self.set_tool(tool);
             }
         }
-        if pressed(ui, egui::Key::Num1) {
+        if hit(ui, Command::View3d) {
             self.view = View::Scene;
         }
-        if pressed(ui, egui::Key::Num2) {
+        if hit(ui, Command::ViewPlan) {
             self.view = View::Plan;
         }
-        if pressed(ui, egui::Key::Num3) && self.section_line.is_some() {
+        if hit(ui, Command::ViewProfile) && self.section_line.is_some() {
             req.action = Some(Action::ShowProfile);
         }
         if ui.input(|i| i.key_pressed(egui::Key::Delete))
@@ -225,23 +233,23 @@ impl App {
         {
             req.action = Some(Action::CloseProfile);
         }
-        if pressed(ui, egui::Key::T) {
+        if hit(ui, Command::SwitchLayout) {
             self.layout = if self.layout == Layout::Single {
                 Layout::Split
             } else {
                 Layout::Single
             };
         }
-        if pressed(ui, egui::Key::B) {
+        if hit(ui, Command::Imagery) {
             self.imagery.open = !self.imagery.open;
         }
-        if pressed(ui, egui::Key::L) {
+        if hit(ui, Command::Layers) {
             self.layers_open = !self.layers_open;
         }
-        if pressed(ui, egui::Key::O) && self.cloud.is_some() {
+        if hit(ui, Command::Oblique) && self.cloud.is_some() {
             self.oblique_key = true;
         }
-        if pressed(ui, egui::Key::P) {
+        if hit(ui, Command::Points) {
             self.points_open = !self.points_open;
         }
         self.handle_escape(ui, req);
@@ -279,6 +287,15 @@ impl App {
                     }
                     ui.separator();
                     if ui
+                        .add(egui::Button::new("Settings...").shortcut_text("Ctrl+,"))
+                        .on_hover_text("Point classes, coordinate system, background and shortcuts")
+                        .clicked()
+                    {
+                        self.dialog.open = true;
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui
                         .add_enabled(self.cloud.is_some(), egui::Button::new("Export surface..."))
                         .on_hover_text("DEM, DSM or height above ground, as a Cloud-Optimized GeoTIFF or other format")
                         .clicked()
@@ -296,11 +313,12 @@ impl App {
                     ui.radio_value(&mut self.input, InputMode::Mouse, "Mouse")
                         .on_hover_text("Wheel zooms, right or middle drag pans");
                     ui.separator();
-                    ui.checkbox(&mut self.imagery.open, "Imagery panel").on_hover_text("Shortcut: I");
+                    ui.checkbox(&mut self.imagery.open, "Imagery panel")
+                        .on_hover_text(format!("Shortcut: {}", self.keymap.label(Command::Imagery)));
                     ui.separator();
-                    ui.label("Oblique viewer link (O)");
+                    ui.label(format!("Oblique viewer link ({})", self.keymap.label(Command::Oblique)));
                     ui.add(egui::TextEdit::singleline(&mut self.oblique_url).desired_width(360.0))
-                        .on_hover_text("Opened in the browser by O. {lat} and {lon} are replaced with the spot under the mouse (pin= opens the oblique photo there), {look} with the compass direction the 3D camera faces, and {zoom} with the web-map zoom level that matches the current view.");
+                        .on_hover_text("Opened in the browser by the oblique viewer key. {lat} and {lon} are replaced with the spot under the mouse (pin= opens the oblique photo there), {look} with the compass direction the 3D camera faces, and {zoom} with the web-map zoom level that matches the current view.");
                     if self.oblique_url != crate::oblique::DEFAULT_URL && ui.small_button("Reset to default").clicked() {
                         self.oblique_url = crate::oblique::DEFAULT_URL.to_string();
                     }
@@ -320,23 +338,32 @@ impl App {
                     ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
                 });
                 ui.separator();
-                // View tabs (keys 1, 2, 3) and the layout switch (T).
-                ui.selectable_value(&mut self.view, View::Scene, "3D  1").on_hover_text("The 3D view (1)");
-                ui.selectable_value(&mut self.view, View::Plan, "Plan  2").on_hover_text("The top-down view (2)");
+                // View tabs and the layout switch.
+                let scene = self.keymap.label(Command::View3d);
+                let plan = self.keymap.label(Command::ViewPlan);
+                let side = self.keymap.label(Command::ViewProfile);
+                let layout = self.keymap.label(Command::SwitchLayout);
+                ui.selectable_value(&mut self.view, View::Scene, format!("3D  {scene}"))
+                    .on_hover_text(format!("The 3D view ({scene})"));
+                ui.selectable_value(&mut self.view, View::Plan, format!("Plan  {plan}"))
+                    .on_hover_text(format!("The top-down view ({plan})"));
                 let has_section = self.section_line.is_some();
                 if ui
-                    .add_enabled(has_section, egui::Button::new("Profile  3").selected(self.view == View::Profile))
-                    .on_hover_text("The side view of the cut (3)")
-                    .on_disabled_hover_text("Draw a cut first: choose the Section tool (S) and drag across the points")
+                    .add_enabled(has_section, egui::Button::new(format!("Profile  {side}")).selected(self.view == View::Profile))
+                    .on_hover_text(format!("The side view of the cut ({side})"))
+                    .on_disabled_hover_text(format!(
+                        "Draw a cut first: choose the Section tool ({}) and drag across the points",
+                        self.keymap.label(Command::Section)
+                    ))
                     .clicked()
                 {
                     req.action = Some(Action::ShowProfile);
                 }
                 ui.separator();
                 ui.selectable_value(&mut self.layout, Layout::Single, "Single")
-                    .on_hover_text("One view fills the window (T)");
+                    .on_hover_text(format!("One view fills the window ({layout})"));
                 ui.selectable_value(&mut self.layout, Layout::Split, "Split")
-                    .on_hover_text("The map view beside the profile, linked (T)");
+                    .on_hover_text(format!("The map view beside the profile, linked ({layout})"));
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     // Rightmost, when the startup check found a newer release.
@@ -908,10 +935,11 @@ impl App {
                 ui.add_space(4.0);
                 for &tool in tools_for(self.view) {
                     let selected = self.tool == tool;
-                    let text = RichText::new(format!("{}  {}", tool.label(), tool.key()));
+                    let key = self.keymap.label(tool.command());
+                    let text = RichText::new(format!("{}  {key}", tool.label()));
                     if ui
                         .add_sized([88.0, 32.0], egui::Button::new(text).selected(selected))
-                        .on_hover_text(format!("{} ({})", tool.tip(), tool.key()))
+                        .on_hover_text(format!("{} ({key})", tool.tip()))
                         .clicked()
                     {
                         self.set_tool(tool);
@@ -925,7 +953,10 @@ impl App {
                         [88.0, 32.0],
                         egui::Button::new("Imagery  B").selected(self.imagery.open),
                     )
-                    .on_hover_text("Background imagery from a web service, clipped and cached (B)")
+                    .on_hover_text(format!(
+                        "Background imagery from a web service, clipped and cached ({})",
+                        self.keymap.label(Command::Imagery)
+                    ))
                     .clicked()
                 {
                     self.imagery.open = !self.imagery.open;
@@ -935,7 +966,10 @@ impl App {
                         [88.0, 32.0],
                         egui::Button::new("Points  P").selected(self.points_open),
                     )
-                    .on_hover_text("Turn classes on and off (P)")
+                    .on_hover_text(format!(
+                        "Turn classes on and off ({})",
+                        self.keymap.label(Command::Points)
+                    ))
                     .clicked()
                 {
                     self.points_open = !self.points_open;
@@ -1070,7 +1104,10 @@ impl App {
                 ui.scope_id().with("layers_icon"),
                 egui::Sense::click(),
             )
-            .on_hover_text("Layers: turn points and imagery on and off (L)");
+            .on_hover_text(format!(
+                "Layers: turn points and imagery on and off ({})",
+                self.keymap.label(Command::Layers)
+            ));
         if resp.clicked() {
             self.layers_open = !self.layers_open;
         }
@@ -1144,20 +1181,29 @@ impl App {
                     });
                 });
                 if !has_image {
-                    ui.weak("No imagery loaded. Press B to add some.");
+                    ui.weak(format!(
+                        "No imagery loaded. Press {} to add some.",
+                        self.keymap.label(Command::Imagery)
+                    ));
                 }
                 ui.separator();
                 ui.horizontal(|ui| {
                     if ui
                         .button("Classes...")
-                        .on_hover_text("Turn individual classes on and off (P)")
+                        .on_hover_text(format!(
+                            "Turn individual classes on and off ({})",
+                            self.keymap.label(Command::Points)
+                        ))
                         .clicked()
                     {
                         self.points_open = true;
                     }
                     if ui
                         .button("Imagery...")
-                        .on_hover_text("Choose the imagery source (B)")
+                        .on_hover_text(format!(
+                            "Choose the imagery source ({})",
+                            self.keymap.label(Command::Imagery)
+                        ))
                         .clicked()
                     {
                         self.imagery.open = true;
@@ -1442,6 +1488,13 @@ impl App {
         let mut open = self.show_help;
         // Tall content scrolls; the window can also be resized.
         let max_h = (ctx.content_rect().height() - 140.0).max(240.0);
+        use Command::*;
+        let key = |command| self.keymap.label(command);
+        let views = [View3d, ViewPlan, ViewProfile].map(key).join(" / ");
+        let tools = [Navigate, Identify, Area, Section, Classify, Measure]
+            .map(key)
+            .join(" / ");
+        let profile = format!("3D, Plan, Profile ({} needs a cut)", key(ViewProfile));
         egui::Window::new("Keyboard shortcuts").open(&mut open).resizable(true).default_width(640.0).show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
             let section = |ui: &mut egui::Ui, title: &str, rows: &[(&str, &str)]| {
@@ -1456,13 +1509,14 @@ impl App {
                 ui.add_space(6.0);
             };
             section(ui, "Everywhere", &[
-                ("1 / 2 / 3", "3D, Plan, Profile (3 needs a cut)"),
-                ("T", "Switch between one full-window view and the split layout"),
-                ("V / I / S / C / M", "Tools: Navigate, Identify, Section, Classify, Measure"),
-                ("L", "Layers: turn points and imagery on and off"),
-                ("O", "Open the oblique viewer at the spot under the mouse (link set in the View menu)"),
-                ("P", "Points panel: turn classes on and off"),
-                ("B", "Imagery panel"),
+                (&views, &profile),
+                (key(SwitchLayout), "Switch between one full-window view and the split layout"),
+                (&tools, "Tools: Navigate, Identify, Area box, Section, Classify, Measure"),
+                (key(Layers), "Layers: turn points and imagery on and off"),
+                (key(Oblique), "Open the oblique viewer at the spot under the mouse (link set in the View menu)"),
+                (key(Points), "Points panel: turn classes on and off"),
+                (key(Imagery), "Imagery panel"),
+                ("Ctrl+,", "Settings, including changing the shortcuts above"),
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
                 ("Delete", "Profile: clear the lines (Classify, Measure) or close it (Navigate, Identify)"),
                 ("F1 or ?", "This window"),

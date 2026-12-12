@@ -9,7 +9,7 @@ use crate::image_renderer::{ImageCallback, ImageUse};
 use crate::imagery_ui::ClipMode;
 use crate::renderer::{CropUniform, Layer, PointCallback};
 use crate::{
-    Action, App, BACKGROUND, Grab, GrabKind, Requests, Tool, View, WidthMode, draw_marker,
+    Action, App, Grab, GrabKind, Requests, Tool, View, WidthMode, draw_marker,
     nearest_profile_point, perp_distance, snap_to_points,
 };
 use pointsmith_imagery::Extent;
@@ -34,7 +34,8 @@ impl App {
             },
         ));
         let response = ui.interact(rect, id, egui::Sense::click_and_drag());
-        painter.rect_filled(rect, 0.0, BACKGROUND);
+        let [r, g, b] = self.background;
+        painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
         // Pressing in a pane makes it the active one, whose tools the rail shows.
         if response.is_pointer_button_down_on() && view != self.view {
             self.view = view;
@@ -61,7 +62,10 @@ impl App {
             painter.text(
                 rect.center(),
                 egui::Align2::CENTER_CENTER,
-                "The profile appears here.\nChoose the Section tool (S) and drag a cut across the points.",
+                format!(
+                    "The profile appears here.\nChoose the Section tool ({}) and drag a cut across the points.",
+                    self.keymap.label(crate::keys::Command::Section)
+                ),
                 egui::FontId::proportional(15.0),
                 Color32::from_gray(130),
             );
