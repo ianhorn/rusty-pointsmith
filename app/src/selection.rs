@@ -26,10 +26,10 @@ impl App {
             self.status = format!("An outline can have at most {MAX_CORNERS} corners");
             return;
         }
-        if let Some(last) = self.cls_draft.last() {
-            if (last[0] - p[0]).hypot(last[1] - p[1]) < min_dist {
-                return;
-            }
+        if let Some(last) = self.cls_draft.last()
+            && (last[0] - p[0]).hypot(last[1] - p[1]) < min_dist
+        {
+            return;
         }
         self.cls_draft.push(p);
     }

@@ -90,10 +90,9 @@ impl App {
                 if tool == Tool::Identify
                     && response.clicked_by(egui::PointerButton::Primary)
                     && !pan_modifier(ui)
+                    && let Some(pos) = response.interact_pointer_pos()
                 {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        identify_request = self.pick_index(pos, rect);
-                    }
+                    identify_request = self.pick_index(pos, rect);
                 }
                 let mvp = self.camera.view_proj(aspect);
                 if self.imagery.show_3d && self.imagery.loaded.is_some() {
@@ -134,12 +133,10 @@ impl App {
                     && self.area_shape == crate::shapes::AreaShape::Polygon
                     && !pan_modifier(ui)
                     && response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(p) = response.interact_pointer_pos()
+                    && let Some(pt) = self.pick(p, rect)
                 {
-                    if let Some(p) = response.interact_pointer_pos() {
-                        if let Some(pt) = self.pick(p, rect) {
-                            self.add_crop_corner([pt[0], pt[1]], 0.01);
-                        }
-                    }
+                    self.add_crop_corner([pt[0], pt[1]], 0.01);
                 }
                 if tool == Tool::Area {
                     self.area_input(ui, &response, rect, View::Scene);
@@ -151,12 +148,10 @@ impl App {
                     && self.shape == crate::shapes::Shape::Outline
                     && !pan_modifier(ui)
                     && response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(p) = response.interact_pointer_pos()
+                    && let Some(pt) = self.pick(p, rect)
                 {
-                    if let Some(p) = response.interact_pointer_pos() {
-                        if let Some(pt) = self.pick(p, rect) {
-                            self.add_cls_corner(pt, 0.01);
-                        }
-                    }
+                    self.add_cls_corner(pt, 0.01);
                 }
                 if tool == Tool::Classify
                     && !had_draft
@@ -191,32 +186,28 @@ impl App {
                     (true, Some(p), Some((pa, pb, q))) => hit_section(p, *pa, *pb, q),
                     _ => None,
                 };
-                if can_grab3d && response.drag_started_by(egui::PointerButton::Primary) {
-                    if let (Some(p), Some((pa, pb, q))) =
+                if can_grab3d
+                    && response.drag_started_by(egui::PointerButton::Primary)
+                    && let (Some(p), Some((pa, pb, q))) =
                         (response.interact_pointer_pos(), &screen_cut)
-                    {
-                        if let Some(kind) = hit_section(p, *pa, *pb, q) {
-                            if let Some(w) = self.camera.unproject_to_plane(p, rect, plane_z) {
-                                self.grab = Some(Grab {
-                                    kind,
-                                    last: [w[0], w[1]],
-                                });
-                                grab_active = true;
-                            }
-                        }
-                    }
+                    && let Some(kind) = hit_section(p, *pa, *pb, q)
+                    && let Some(w) = self.camera.unproject_to_plane(p, rect, plane_z)
+                {
+                    self.grab = Some(Grab {
+                        kind,
+                        last: [w[0], w[1]],
+                    });
+                    grab_active = true;
                 }
                 if grab_active {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if let (true, Some(p)) = (
                         response.dragged_by(egui::PointerButton::Primary),
                         response.interact_pointer_pos(),
-                    ) {
-                        if let Some(w) = self.camera.unproject_to_plane(p, rect, plane_z) {
-                            if let Some(keep_poly) = self.apply_grab([w[0], w[1]]) {
-                                req.action = Some(Action::SectionEdited { keep_poly });
-                            }
-                        }
+                    ) && let Some(w) = self.camera.unproject_to_plane(p, rect, plane_z)
+                        && let Some(keep_poly) = self.apply_grab([w[0], w[1]])
+                    {
+                        req.action = Some(Action::SectionEdited { keep_poly });
                     }
                     if response.drag_stopped_by(egui::PointerButton::Primary) {
                         self.grab = None;
@@ -276,10 +267,10 @@ impl App {
                         req.action = Some(Action::MakeProfile);
                     }
                 }
-                if let (Some(id), Some(cloud)) = (&self.identified, &self.cloud) {
-                    if let Some(sp) = self.camera.project(cloud.positions[id.index], rect) {
-                        draw_marker(&painter, sp);
-                    }
+                if let (Some(id), Some(cloud)) = (&self.identified, &self.cloud)
+                    && let Some(sp) = self.camera.project(cloud.positions[id.index], rect)
+                {
+                    draw_marker(&painter, sp);
                 }
                 // Show the current section line and its swath in 3D.
                 if let Some((a, b)) = self.section_line {
@@ -387,10 +378,9 @@ impl App {
                 if tool == Tool::Identify
                     && response.clicked_by(egui::PointerButton::Primary)
                     && !pan_modifier(ui)
+                    && let Some(pos) = response.interact_pointer_pos()
                 {
-                    if let Some(pos) = response.interact_pointer_pos() {
-                        identify_request = self.pick_plan(pos, rect);
-                    }
+                    identify_request = self.pick_plan(pos, rect);
                 }
                 let origin = self.cloud.as_ref().map_or([0.0; 3], |c| c.origin);
                 {
@@ -420,25 +410,24 @@ impl App {
                             let a = to_abs(self.plan_cam.screen_to_world(p, rect));
                             self.imagery.area_drag = Some((a, a));
                         }
-                    } else if response.dragged_by(egui::PointerButton::Primary) {
-                        if let (Some(p), Some((a, _))) =
+                    } else if response.dragged_by(egui::PointerButton::Primary)
+                        && let (Some(p), Some((a, _))) =
                             (response.interact_pointer_pos(), self.imagery.area_drag)
-                        {
-                            self.imagery.area_drag =
-                                Some((a, to_abs(self.plan_cam.screen_to_world(p, rect))));
-                        }
+                    {
+                        self.imagery.area_drag =
+                            Some((a, to_abs(self.plan_cam.screen_to_world(p, rect))));
                     }
-                    if response.drag_stopped_by(egui::PointerButton::Primary) {
-                        if let Some((a, b)) = self.imagery.area_drag.take() {
-                            let e = Extent {
-                                min: [a[0].min(b[0]), a[1].min(b[1])],
-                                max: [a[0].max(b[0]), a[1].max(b[1])],
-                            };
-                            if e.width() > 1.0 && e.height() > 1.0 {
-                                self.imagery.area = Some(e);
-                                self.imagery.picking_area = false;
-                                self.imagery.request_fetch();
-                            }
+                    if response.drag_stopped_by(egui::PointerButton::Primary)
+                        && let Some((a, b)) = self.imagery.area_drag.take()
+                    {
+                        let e = Extent {
+                            min: [a[0].min(b[0]), a[1].min(b[1])],
+                            max: [a[0].max(b[0]), a[1].max(b[1])],
+                        };
+                        if e.width() > 1.0 && e.height() > 1.0 {
+                            self.imagery.area = Some(e);
+                            self.imagery.picking_area = false;
+                            self.imagery.request_fetch();
                         }
                     }
                 }
@@ -459,16 +448,15 @@ impl App {
                     (true, Some(p), Some((pa, pb)), Some(q)) => hit_section(p, pa, pb, q),
                     _ => None,
                 };
-                if can_grab && response.drag_started_by(egui::PointerButton::Primary) {
-                    if let (Some(p), Some((pa, pb)), Some(q)) =
+                if can_grab
+                    && response.drag_started_by(egui::PointerButton::Primary)
+                    && let (Some(p), Some((pa, pb)), Some(q)) =
                         (response.interact_pointer_pos(), ends_screen, &quad_screen)
-                    {
-                        if let Some(kind) = hit_section(p, pa, pb, q) {
-                            let last = self.plan_cam.screen_to_world(p, rect);
-                            self.grab = Some(Grab { kind, last });
-                            grab_active = true;
-                        }
-                    }
+                    && let Some(kind) = hit_section(p, pa, pb, q)
+                {
+                    let last = self.plan_cam.screen_to_world(p, rect);
+                    self.grab = Some(Grab { kind, last });
+                    grab_active = true;
                 }
                 if grab_active {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -497,12 +485,12 @@ impl App {
                         self.line_z = [self.camera.target[2]; 2];
                         self.awaiting_width = false;
                     }
-                } else if drawing && response.dragged_by(egui::PointerButton::Primary) {
-                    if let (Some(p), Some((a, _))) =
+                } else if drawing
+                    && response.dragged_by(egui::PointerButton::Primary)
+                    && let (Some(p), Some((a, _))) =
                         (response.interact_pointer_pos(), self.section_line)
-                    {
-                        self.section_line = Some((a, self.plan_cam.screen_to_world(p, rect)));
-                    }
+                {
+                    self.section_line = Some((a, self.plan_cam.screen_to_world(p, rect)));
                 }
                 let line_done = drawing
                     && response.drag_stopped_by(egui::PointerButton::Primary)
@@ -544,34 +532,28 @@ impl App {
                                 let w = self.plan_cam.screen_to_world(p, rect);
                                 self.crop_drag = Some((w, w));
                             }
-                        } else if response.dragged_by(egui::PointerButton::Primary) {
-                            if let (Some(p), Some((a, _))) =
+                        } else if response.dragged_by(egui::PointerButton::Primary)
+                            && let (Some(p), Some((a, _))) =
                                 (response.interact_pointer_pos(), self.crop_drag)
-                            {
-                                self.crop_drag = Some((a, self.plan_cam.screen_to_world(p, rect)));
-                            }
+                        {
+                            self.crop_drag = Some((a, self.plan_cam.screen_to_world(p, rect)));
                         }
-                        if response.drag_stopped_by(egui::PointerButton::Primary) {
-                            if let Some((a, b)) = self.crop_drag.take() {
-                                if (a[0] - b[0]).abs() > 1e-3 && (a[1] - b[1]).abs() > 1e-3 {
-                                    self.crop_draft = vec![
-                                        [a[0], a[1]],
-                                        [b[0], a[1]],
-                                        [b[0], b[1]],
-                                        [a[0], b[1]],
-                                    ];
-                                    self.finish_new_crop();
-                                }
-                            }
+                        if response.drag_stopped_by(egui::PointerButton::Primary)
+                            && let Some((a, b)) = self.crop_drag.take()
+                            && (a[0] - b[0]).abs() > 1e-3
+                            && (a[1] - b[1]).abs() > 1e-3
+                        {
+                            self.crop_draft =
+                                vec![[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]];
+                            self.finish_new_crop();
                         }
                     }
-                    if response.clicked_by(egui::PointerButton::Primary) {
-                        if let Some(p) = response.interact_pointer_pos() {
-                            let w = self.plan_cam.screen_to_world(p, rect);
-                            let min_dist =
-                                4.0 * 2.0 * self.plan_cam.half_h / rect.height().max(1.0);
-                            self.add_crop_corner(w, min_dist);
-                        }
+                    if response.clicked_by(egui::PointerButton::Primary)
+                        && let Some(p) = response.interact_pointer_pos()
+                    {
+                        let w = self.plan_cam.screen_to_world(p, rect);
+                        let min_dist = 4.0 * 2.0 * self.plan_cam.half_h / rect.height().max(1.0);
+                        self.add_crop_corner(w, min_dist);
                     }
                 }
                 self.crop_keys(ui, &response, tool == Tool::Area);
@@ -587,34 +569,32 @@ impl App {
                                 let w = self.plan_cam.screen_to_world(p, rect);
                                 self.cls_drag = Some((w, w));
                             }
-                        } else if response.dragged_by(egui::PointerButton::Primary) {
-                            if let (Some(p), Some((a, _))) =
+                        } else if response.dragged_by(egui::PointerButton::Primary)
+                            && let (Some(p), Some((a, _))) =
                                 (response.interact_pointer_pos(), self.cls_drag)
-                            {
-                                self.cls_drag = Some((a, self.plan_cam.screen_to_world(p, rect)));
-                            }
+                        {
+                            self.cls_drag = Some((a, self.plan_cam.screen_to_world(p, rect)));
                         }
-                        if response.drag_stopped_by(egui::PointerButton::Primary) {
-                            if let Some((a, b)) = self.cls_drag.take() {
-                                if (a[0] - b[0]).abs() > 1e-3 && (a[1] - b[1]).abs() > 1e-3 {
-                                    self.cls_draft = vec![
-                                        [a[0], a[1], 0.0],
-                                        [b[0], a[1], 0.0],
-                                        [b[0], b[1], 0.0],
-                                        [a[0], b[1], 0.0],
-                                    ];
-                                    self.finish_selection(View::Plan, rect);
-                                }
-                            }
+                        if response.drag_stopped_by(egui::PointerButton::Primary)
+                            && let Some((a, b)) = self.cls_drag.take()
+                            && (a[0] - b[0]).abs() > 1e-3
+                            && (a[1] - b[1]).abs() > 1e-3
+                        {
+                            self.cls_draft = vec![
+                                [a[0], a[1], 0.0],
+                                [b[0], a[1], 0.0],
+                                [b[0], b[1], 0.0],
+                                [a[0], b[1], 0.0],
+                            ];
+                            self.finish_selection(View::Plan, rect);
                         }
                     }
-                    if response.clicked_by(egui::PointerButton::Primary) {
-                        if let Some(p) = response.interact_pointer_pos() {
-                            let w = self.plan_cam.screen_to_world(p, rect);
-                            let min_dist =
-                                4.0 * 2.0 * self.plan_cam.half_h / rect.height().max(1.0);
-                            self.add_cls_corner([w[0], w[1], 0.0], min_dist);
-                        }
+                    if response.clicked_by(egui::PointerButton::Primary)
+                        && let Some(p) = response.interact_pointer_pos()
+                    {
+                        let w = self.plan_cam.screen_to_world(p, rect);
+                        let min_dist = 4.0 * 2.0 * self.plan_cam.half_h / rect.height().max(1.0);
+                        self.add_cls_corner([w[0], w[1], 0.0], min_dist);
                     }
                 }
                 // Enter applies a finished selection (not the Enter that closed the outline).
@@ -686,16 +666,13 @@ impl App {
                         })
                         .collect()
                     };
-                    if self.imagery.show_plan {
-                        if let Some(l) = &self.imagery.loaded {
-                            painter.add(egui::Shape::closed_line(
-                                to_screen(l),
-                                Stroke::new(
-                                    1.0,
-                                    Color32::from_rgba_unmultiplied(120, 255, 160, 140),
-                                ),
-                            ));
-                        }
+                    if self.imagery.show_plan
+                        && let Some(l) = &self.imagery.loaded
+                    {
+                        painter.add(egui::Shape::closed_line(
+                            to_screen(l),
+                            Stroke::new(1.0, Color32::from_rgba_unmultiplied(120, 255, 160, 140)),
+                        ));
                     }
                     if self.imagery.clip == ClipMode::Area {
                         let dragging = self.imagery.area_drag.map(|(a, b)| Extent {
@@ -826,13 +803,12 @@ impl App {
                     if tool == Tool::Identify
                         && response.clicked_by(egui::PointerButton::Primary)
                         && !pan_modifier(ui)
+                        && let Some(pos) = response.interact_pointer_pos()
                     {
-                        if let Some(pos) = response.interact_pointer_pos() {
-                            let w = p.cam.screen_to_world(pos, rect);
-                            let r = 12.0 * 2.0 * p.cam.half_h / rect.height().max(1.0);
-                            identify_request = nearest_profile_point(&p.data, w, r)
-                                .map(|k| p.data.indices[k] as usize);
-                        }
+                        let w = p.cam.screen_to_world(pos, rect);
+                        let r = 12.0 * 2.0 * p.cam.half_h / rect.height().max(1.0);
+                        identify_request = nearest_profile_point(&p.data, w, r)
+                            .map(|k| p.data.indices[k] as usize);
                     }
                     // Snap reference vertices to the nearest point within ~14 px (Alt inverts).
                     let snapping = ref_mode && (self.ref_snap != ui.input(|i| i.modifiers.alt));
@@ -843,25 +819,22 @@ impl App {
                     if can_click
                         && response.clicked_by(egui::PointerButton::Primary)
                         && !pan_modifier(ui)
+                        && let Some(pos) = response.interact_pointer_pos()
                     {
-                        if let Some(pos) = response.interact_pointer_pos() {
-                            let mut w = p.cam.screen_to_world(pos, rect);
-                            if snapping {
-                                if let Some(s) = snap_to_points(&p.data, w, snap_radius) {
-                                    w = s;
-                                }
+                        let mut w = p.cam.screen_to_world(pos, rect);
+                        if snapping && let Some(s) = snap_to_points(&p.data, w, snap_radius) {
+                            w = s;
+                        }
+                        if ref_mode {
+                            // Reference lines keep click order and never classify.
+                            if !p.ref_open || p.refs.is_empty() {
+                                p.refs.push(Vec::new());
+                                p.ref_open = true;
                             }
-                            if ref_mode {
-                                // Reference lines keep click order and never classify.
-                                if !p.ref_open || p.refs.is_empty() {
-                                    p.refs.push(Vec::new());
-                                    p.ref_open = true;
-                                }
-                                p.refs.last_mut().unwrap().push(w);
-                            } else {
-                                let i = p.poly.partition_point(|v| v[0] < w[0]);
-                                p.poly.insert(i, w);
-                            }
+                            p.refs.last_mut().unwrap().push(w);
+                        } else {
+                            let i = p.poly.partition_point(|v| v[0] < w[0]);
+                            p.poly.insert(i, w);
                         }
                     }
                     // Keys only act on the lines while a drawing tool is active and no text box has focus.
@@ -1007,12 +980,13 @@ impl App {
                 }
             }
         }
-        if self.oblique_key && self.cloud.is_some() {
-            if let Some(pos) = response.hover_pos() {
-                self.oblique_key = false;
-                if let Some(spot) = self.oblique_spot_at(view, pos, rect) {
-                    self.open_oblique(spot);
-                }
+        if self.oblique_key
+            && self.cloud.is_some()
+            && let Some(pos) = response.hover_pos()
+        {
+            self.oblique_key = false;
+            if let Some(spot) = self.oblique_spot_at(view, pos, rect) {
+                self.open_oblique(spot);
             }
         }
         if let Some(i) = identify_request {

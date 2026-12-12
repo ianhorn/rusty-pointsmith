@@ -407,14 +407,14 @@ impl ImageryState {
             self.scene_key = key;
             self.scene_dirty = true;
         }
-        if self.scene_dirty {
-            if let Some(extent) = self.loaded {
-                self.scene_dirty = false;
-                let mesh = self.build_scene_mesh(cloud, extent);
-                let mut r = state.renderer.write();
-                let renderer: &mut ImageRenderer = r.callback_resources.get_mut().unwrap();
-                renderer.set_scene_mesh(&state.device, &mesh);
-            }
+        if self.scene_dirty
+            && let Some(extent) = self.loaded
+        {
+            self.scene_dirty = false;
+            let mesh = self.build_scene_mesh(cloud, extent);
+            let mut r = state.renderer.write();
+            let renderer: &mut ImageRenderer = r.callback_resources.get_mut().unwrap();
+            renderer.set_scene_mesh(&state.device, &mesh);
         }
         if self.pending.is_some() {
             return;
@@ -446,27 +446,29 @@ impl ImageryState {
         }
 
         // View mode refetches by itself once the view has settled.
-        if self.clip == ClipMode::View && self.show_plan && self.source().is_some() {
-            if let Some((e, vp)) = view {
-                let now = ctx.input(|i| i.time);
-                if self.view_seen != Some(e) {
-                    self.view_seen = Some(e);
-                    self.view_changed_at = now;
-                }
-                let settled = now - self.view_changed_at > 0.5;
-                let covered = self.loaded.is_some_and(|l| l.contains(&e));
-                let sharp = self.loaded.is_some_and(|l| {
-                    // Pixels per unit now vs. what is needed at this zoom.
-                    let have = self.loaded_px[0] as f64 / l.width().max(1e-9);
-                    let need = vp[0] as f64 / e.width().max(1e-9);
-                    have >= 0.7 * need.min(max_px as f64 / e.width().max(1e-9))
-                });
-                if !(covered && sharp) {
-                    if settled {
-                        self.start_view(ctx, e, vp, max_px);
-                    } else {
-                        ctx.request_repaint_after(std::time::Duration::from_millis(250));
-                    }
+        if self.clip == ClipMode::View
+            && self.show_plan
+            && self.source().is_some()
+            && let Some((e, vp)) = view
+        {
+            let now = ctx.input(|i| i.time);
+            if self.view_seen != Some(e) {
+                self.view_seen = Some(e);
+                self.view_changed_at = now;
+            }
+            let settled = now - self.view_changed_at > 0.5;
+            let covered = self.loaded.is_some_and(|l| l.contains(&e));
+            let sharp = self.loaded.is_some_and(|l| {
+                // Pixels per unit now vs. what is needed at this zoom.
+                let have = self.loaded_px[0] as f64 / l.width().max(1e-9);
+                let need = vp[0] as f64 / e.width().max(1e-9);
+                have >= 0.7 * need.min(max_px as f64 / e.width().max(1e-9))
+            });
+            if !(covered && sharp) {
+                if settled {
+                    self.start_view(ctx, e, vp, max_px);
+                } else {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(250));
                 }
             }
         }
@@ -588,11 +590,10 @@ impl ImageryState {
                     _ => "https://.../rest/services/<name>/MapServer",
                 };
                 ui.add(egui::TextEdit::singleline(&mut self.url).desired_width(300.0).hint_text(hint));
-                if self.kind == SourceKind::GeoTiff && ui.button("Browse...").clicked() {
-                    if let Some(p) = rfd::FileDialog::new().add_filter("GeoTIFF", &["tif", "tiff"]).pick_file() {
+                if self.kind == SourceKind::GeoTiff && ui.button("Browse...").clicked()
+                    && let Some(p) = rfd::FileDialog::new().add_filter("GeoTIFF", &["tif", "tiff"]).pick_file() {
                         self.url = p.to_string_lossy().into_owned();
                     }
-                }
             });
             if self.kind == SourceKind::GeoTiff && (self.url.starts_with("http://") || self.url.starts_with("https://")) {
                 ui.checkbox(&mut self.cache_cog, "Keep downloaded parts in the cache folder").on_hover_text(
@@ -731,11 +732,10 @@ Off: stream only; nothing is written to disk (parts are still reused during this
                 ui.monospace(self.cache_dir.display().to_string());
             });
             ui.horizontal(|ui| {
-                if ui.button("Choose folder...").clicked() {
-                    if let Some(dir) = rfd::FileDialog::new().set_directory(&self.cache_dir).pick_folder() {
+                if ui.button("Choose folder...").clicked()
+                    && let Some(dir) = rfd::FileDialog::new().set_directory(&self.cache_dir).pick_folder() {
                         self.cache_dir = dir;
                     }
-                }
                 let size = Cache::new(&self.cache_dir).size_bytes();
                 if ui
                     .add_enabled(size > 0, egui::Button::new(format!("Clear cached images ({:.1} MB)", size as f64 / 1e6)))
@@ -752,10 +752,8 @@ Off: stream only; nothing is written to disk (parts are still reused during this
             ui.label(&self.status);
         });
         self.open = open;
-        if clear_image {
-            if let Some(state) = state {
-                self.clear_image(state);
-            }
+        if clear_image && let Some(state) = state {
+            self.clear_image(state);
         }
     }
 }

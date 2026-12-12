@@ -170,7 +170,7 @@ impl Job {
 
     pub fn build(&self) -> Result<Surface, SurfaceError> {
         let o = &self.options;
-        if !(o.cell > 0.0) {
+        if o.cell.is_nan() || o.cell <= 0.0 {
             return Err(SurfaceError::BadCell);
         }
         match o.kind {
@@ -335,7 +335,7 @@ impl Job {
 
 /// Set each empty cell whose centre lies in a triangle by linear interpolation.
 fn fill_from_triangles(data: &mut [f32], cols: usize, rows: usize, vertices: &[Point], z: &[f64]) {
-    for t in triangulate(vertices).triangles.chunks_exact(3) {
+    for t in triangulate(vertices).triangles.as_chunks::<3>().0 {
         let [a, b, c] = [t[0], t[1], t[2]];
         let (pa, pb, pc) = (&vertices[a], &vertices[b], &vertices[c]);
         let det = (pb.y - pc.y) * (pa.x - pc.x) + (pc.x - pb.x) * (pa.y - pc.y);

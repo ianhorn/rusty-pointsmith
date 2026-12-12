@@ -99,12 +99,11 @@ fn plan(req: &Request, proj: &crate::Projection, max_zoom: u32) -> Plan {
 }
 
 fn load_tile(url: &str, cache: Option<&Cache>) -> Result<image::RgbaImage, Error> {
-    if let Some(c) = cache {
-        if let Ok(bytes) = std::fs::read(c.tile_path(url)) {
-            if let Ok(img) = image::load_from_memory(&bytes) {
-                return Ok(img.to_rgba8());
-            }
-        }
+    if let Some(c) = cache
+        && let Ok(bytes) = std::fs::read(c.tile_path(url))
+        && let Ok(img) = image::load_from_memory(&bytes)
+    {
+        return Ok(img.to_rgba8());
     }
     let bytes = crate::download(url)?;
     let img = image::load_from_memory(&bytes)

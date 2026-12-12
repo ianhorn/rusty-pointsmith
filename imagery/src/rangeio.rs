@@ -166,17 +166,16 @@ impl Shared {
             return Ok(b.clone());
         }
         let want = self.expected_len(idx);
-        if let Some(p) = self.block_path(idx) {
-            if let Ok(bytes) = std::fs::read(&p) {
-                if bytes.len() as u64 == want {
-                    let mut mem = self.mem.lock().unwrap();
-                    let b = Arc::new(bytes);
-                    if mem.map.insert(idx, b.clone()).is_none() {
-                        mem.order.push_back(idx);
-                    }
-                    return Ok(b);
-                }
+        if let Some(p) = self.block_path(idx)
+            && let Ok(bytes) = std::fs::read(&p)
+            && bytes.len() as u64 == want
+        {
+            let mut mem = self.mem.lock().unwrap();
+            let b = Arc::new(bytes);
+            if mem.map.insert(idx, b.clone()).is_none() {
+                mem.order.push_back(idx);
             }
+            return Ok(b);
         }
         let start = idx * BLOCK;
         let (bytes, total) = http_range(&self.url, start, start + want - 1)?;

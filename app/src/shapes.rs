@@ -172,24 +172,24 @@ impl App {
         req: &mut Requests,
     ) {
         // Test hook: select a known shape without a mouse.
-        if self.dev_frames == 40 {
-            if let Ok(name) = std::env::var("LIDAR_DEMO_SHAPE") {
-                let c = rect.center();
-                let region = match name.as_str() {
-                    "rect" => Region::Rect(Rect::from_center_size(c, egui::vec2(500.0, 300.0))),
-                    "brush" => Region::brush(
-                        &[
-                            c - egui::vec2(300.0, 100.0),
-                            c,
-                            c + egui::vec2(300.0, 150.0),
-                        ],
-                        self.brush_px,
-                        rect,
-                    ),
-                    _ => Region::Circle { c, r: 200.0 },
-                };
-                self.select_region(view, rect, &region, false);
-            }
+        if self.dev_frames == 40
+            && let Ok(name) = std::env::var("LIDAR_DEMO_SHAPE")
+        {
+            let c = rect.center();
+            let region = match name.as_str() {
+                "rect" => Region::Rect(Rect::from_center_size(c, egui::vec2(500.0, 300.0))),
+                "brush" => Region::brush(
+                    &[
+                        c - egui::vec2(300.0, 100.0),
+                        c,
+                        c + egui::vec2(300.0, 150.0),
+                    ],
+                    self.brush_px,
+                    rect,
+                ),
+                _ => Region::Circle { c, r: 200.0 },
+            };
+            self.select_region(view, rect, &region, false);
         }
         if self.shape == Shape::Outline
             || pan_modifier(ui)
@@ -221,25 +221,25 @@ impl App {
                     if let Some(p) = pos {
                         self.shape_drag = Some((p, p));
                     }
-                } else if response.dragged_by(primary) {
-                    if let (Some(p), Some((a, _))) = (pos, self.shape_drag) {
-                        self.shape_drag = Some((a, p));
-                    }
+                } else if response.dragged_by(primary)
+                    && let (Some(p), Some((a, _))) = (pos, self.shape_drag)
+                {
+                    self.shape_drag = Some((a, p));
                 }
-                if response.drag_stopped_by(primary) {
-                    if let Some((a, b)) = self.shape_drag.take() {
-                        let region = if self.shape == Shape::Rectangle {
-                            Region::Rect(Rect::from_two_pos(a, b))
-                        } else {
-                            Region::Circle {
-                                c: a,
-                                r: a.distance(b),
-                            }
-                        };
-                        let b = region.bounds();
-                        if b.width() >= 4.0 && b.height() >= 4.0 {
-                            self.select_region(view, rect, &region, false);
+                if response.drag_stopped_by(primary)
+                    && let Some((a, b)) = self.shape_drag.take()
+                {
+                    let region = if self.shape == Shape::Rectangle {
+                        Region::Rect(Rect::from_two_pos(a, b))
+                    } else {
+                        Region::Circle {
+                            c: a,
+                            r: a.distance(b),
                         }
+                    };
+                    let b = region.bounds();
+                    if b.width() >= 4.0 && b.height() >= 4.0 {
+                        self.select_region(view, rect, &region, false);
                     }
                 }
             }
@@ -248,12 +248,11 @@ impl App {
                     if let Some(p) = pos {
                         self.brush_path = vec![p];
                     }
-                } else if response.dragged_by(primary) {
-                    if let Some(p) = pos {
-                        if self.brush_path.last().is_none_or(|l| l.distance(p) >= 2.0) {
-                            self.brush_path.push(p);
-                        }
-                    }
+                } else if response.dragged_by(primary)
+                    && let Some(p) = pos
+                    && self.brush_path.last().is_none_or(|l| l.distance(p) >= 2.0)
+                {
+                    self.brush_path.push(p);
                 }
                 if response.drag_stopped_by(primary) {
                     let path = std::mem::take(&mut self.brush_path);
@@ -266,19 +265,19 @@ impl App {
                 }
             }
             Shape::Stamp => {
-                if response.clicked_by(primary) {
-                    if let Some(p) = pos {
-                        self.select_region(
-                            view,
-                            rect,
-                            &Region::Circle {
-                                c: p,
-                                r: self.brush_px,
-                            },
-                            false,
-                        );
-                        self.maybe_auto_apply(req);
-                    }
+                if response.clicked_by(primary)
+                    && let Some(p) = pos
+                {
+                    self.select_region(
+                        view,
+                        rect,
+                        &Region::Circle {
+                            c: p,
+                            r: self.brush_px,
+                        },
+                        false,
+                    );
+                    self.maybe_auto_apply(req);
                 }
             }
         }
@@ -544,22 +543,22 @@ impl App {
         };
         // Dragging a corner of the existing area (grabbed in `area_pre_grab`).
         if let Some(k) = self.crop_grab {
-            if response.dragged_by(primary) {
-                if let Some(p) = pos {
-                    let w = match view {
-                        View::Plan => Some(self.plan_cam.screen_to_world(p, rect)),
-                        // In 3D the corner slides on the horizontal plane it was grabbed at.
-                        View::Scene => self
-                            .camera
-                            .unproject_to_plane(p, rect, self.crop_grab_z)
-                            .map(|w| [w[0], w[1]]),
-                        View::Profile => None,
-                    };
-                    if let (Some(w), Some(c)) = (w, &mut self.crop) {
-                        if k < c.poly.len() {
-                            c.poly[k] = w;
-                        }
-                    }
+            if response.dragged_by(primary)
+                && let Some(p) = pos
+            {
+                let w = match view {
+                    View::Plan => Some(self.plan_cam.screen_to_world(p, rect)),
+                    // In 3D the corner slides on the horizontal plane it was grabbed at.
+                    View::Scene => self
+                        .camera
+                        .unproject_to_plane(p, rect, self.crop_grab_z)
+                        .map(|w| [w[0], w[1]]),
+                    View::Profile => None,
+                };
+                if let (Some(w), Some(c)) = (w, &mut self.crop)
+                    && k < c.poly.len()
+                {
+                    c.poly[k] = w;
                 }
             }
             if response.drag_stopped_by(primary) {
@@ -574,10 +573,10 @@ impl App {
             if let Some(p) = pos {
                 self.area_drag_scr = Some((p, p));
             }
-        } else if response.dragged_by(primary) {
-            if let (Some(p), Some((a, _))) = (pos, self.area_drag_scr) {
-                self.area_drag_scr = Some((a, p));
-            }
+        } else if response.dragged_by(primary)
+            && let (Some(p), Some((a, _))) = (pos, self.area_drag_scr)
+        {
+            self.area_drag_scr = Some((a, p));
         }
         if response.drag_stopped_by(primary) {
             let Some((a, b)) = self.area_drag_scr.take() else {

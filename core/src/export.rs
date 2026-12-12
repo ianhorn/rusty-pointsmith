@@ -302,7 +302,7 @@ fn predict(row: &[f32], out: &mut [u8]) {
 fn tile(l: &Level, tx: usize, ty: usize) -> io::Result<Vec<u8>> {
     let mut raw = vec![0u8; TILE * TILE * 4];
     let mut row = [NODATA; TILE];
-    for (dy, out) in raw.chunks_exact_mut(TILE * 4).enumerate() {
+    for (dy, out) in raw.as_chunks_mut::<{ TILE * 4 }>().0.iter_mut().enumerate() {
         row.fill(NODATA);
         let y = ty + dy;
         if y < l.rows {

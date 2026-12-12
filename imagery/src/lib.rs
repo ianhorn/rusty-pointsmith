@@ -324,12 +324,11 @@ pub fn fetch(req: &Request, cache: Option<&Cache>) -> Result<Image, Error> {
     if let Source::Xyz { template, max_zoom } = &req.source {
         return tiles::fetch_xyz(req, template, *max_zoom, cache);
     }
-    if let Some(c) = cache {
-        if let Ok(bytes) = std::fs::read(c.path(req)) {
-            if let Ok(img) = decode(&bytes, req.extent) {
-                return Ok(img);
-            }
-        }
+    if let Some(c) = cache
+        && let Ok(bytes) = std::fs::read(c.path(req))
+        && let Ok(img) = decode(&bytes, req.extent)
+    {
+        return Ok(img);
     }
     if let Source::ArcGis { url } = &req.source {
         return fetch_arcgis(req, url, cache);
@@ -357,10 +356,10 @@ fn fetch_arcgis(req: &Request, url: &str, cache: Option<&Cache>) -> Result<Image
         });
         Ok(img)
     };
-    if arcgis::export_recently_failed(&base) {
-        if let Some(t) = tiles() {
-            return from_tiles(t, "The service's export didn't respond recently");
-        }
+    if arcgis::export_recently_failed(&base)
+        && let Some(t) = tiles()
+    {
+        return from_tiles(t, "The service's export didn't respond recently");
     }
     // With a fallback ready, don't wait the full 90 s for the export.
     let fallback = tiles();
@@ -384,12 +383,11 @@ fn fetch_arcgis(req: &Request, url: &str, cache: Option<&Cache>) -> Result<Image
 
 /// One image from the service's own export URL ([`Request::url`]), cached.
 fn fetch_export(req: &Request, cache: Option<&Cache>, timeout: Duration) -> Result<Image, Error> {
-    if let Some(c) = cache {
-        if let Ok(bytes) = std::fs::read(c.path(req)) {
-            if let Ok(img) = decode(&bytes, req.extent) {
-                return Ok(img);
-            }
-        }
+    if let Some(c) = cache
+        && let Ok(bytes) = std::fs::read(c.path(req))
+        && let Ok(img) = decode(&bytes, req.extent)
+    {
+        return Ok(img);
     }
     let bytes = download_within(&req.url(), timeout)?;
     let img = decode(&bytes, req.extent)?;

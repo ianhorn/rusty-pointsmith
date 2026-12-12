@@ -57,8 +57,8 @@ impl Default for ClassTable {
     fn default() -> Self {
         let mut names: Vec<String> = (0..=255).map(|c| format!("Class {c}")).collect();
         let mut colors = vec![[90u8, 90, 90]; 256];
-        for c in 19..=63 {
-            names[c] = "Reserved".into();
+        for name in &mut names[19..=63] {
+            *name = "Reserved".into();
         }
         for &(id, name, rgb) in DEFAULTS {
             names[id as usize] = name.into();
@@ -113,10 +113,10 @@ impl ClassTable {
             if let Some(name) = f.get(1).filter(|s| !s.is_empty()) {
                 self.names[id as usize] = name.to_string();
             }
-            if f.len() >= 5 {
-                if let (Ok(r), Ok(g), Ok(b)) = (f[2].parse(), f[3].parse(), f[4].parse()) {
-                    self.colors[id as usize] = [r, g, b];
-                }
+            if f.len() >= 5
+                && let (Ok(r), Ok(g), Ok(b)) = (f[2].parse(), f[3].parse(), f[4].parse())
+            {
+                self.colors[id as usize] = [r, g, b];
             }
             n += 1;
         }

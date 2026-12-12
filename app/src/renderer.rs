@@ -296,10 +296,10 @@ impl PointRenderer {
 
     /// Replace the vertices of one chunk (used when many points change at once).
     pub fn rewrite_chunk(&self, queue: &wgpu::Queue, chunk: usize, vertices: &[Vertex]) {
-        if let Some((buf, count)) = self.chunks.get(chunk) {
-            if vertices.len() == *count as usize {
-                queue.write_buffer(buf, 0, bytemuck::cast_slice(vertices));
-            }
+        if let Some((buf, count)) = self.chunks.get(chunk)
+            && vertices.len() == *count as usize
+        {
+            queue.write_buffer(buf, 0, bytemuck::cast_slice(vertices));
         }
     }
 
@@ -595,13 +595,14 @@ impl egui_wgpu::CallbackTrait for PointCallback {
         resources: &egui_wgpu::CallbackResources,
     ) {
         let r: &PointRenderer = resources.get().unwrap();
-        if self.edl.is_some() && matches!(self.layer, Layer::Scene) {
-            if let Some(target) = &r.edl.targets[self.slot] {
-                pass.set_pipeline(&r.edl.pipeline);
-                pass.set_bind_group(0, &target.bind_group, &[]);
-                pass.draw(0..3, 0..1);
-                return;
-            }
+        if self.edl.is_some()
+            && matches!(self.layer, Layer::Scene)
+            && let Some(target) = &r.edl.targets[self.slot]
+        {
+            pass.set_pipeline(&r.edl.pipeline);
+            pass.set_bind_group(0, &target.bind_group, &[]);
+            pass.draw(0..3, 0..1);
+            return;
         }
         pass.set_pipeline(&r.pipeline);
         pass.set_bind_group(0, &r.bind_groups[self.slot], &[]);

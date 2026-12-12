@@ -336,7 +336,23 @@ fn read_rgb(data: &las::PointData) -> Vec<[u8; 3]> {
     (0..n).map(|i| at(i).map(|c| (c >> shift) as u8)).collect()
 }
 
+/// Projected-CRS EPSG code from a LAS header: WKT if present, else GeoTIFF keys.
+fn header_epsg(header: &las::Header) -> Option<u32> {
+    if let Some(wkt) = header.get_wkt_crs_bytes()
+        && let Some(code) = crs::epsg_from_wkt(&String::from_utf8_lossy(wkt))
+    {
+        return Some(code);
+    }
+    header
+        .get_geotiff_crs()
+        .ok()
+        .flatten()?
+        .get_projected_crs_geo_key_value()
+        .map(u32::from)
+}
+
 #[cfg(test)]
+#[allow(clippy::field_reassign_with_default, clippy::needless_range_loop)]
 mod tests {
     use super::*;
 
@@ -605,19 +621,4 @@ mod tests {
         assert!(cloud.save().is_err());
         assert_eq!(cloud.unsaved_count(), 1);
     }
-}
-
-/// Projected-CRS EPSG code from a LAS header: WKT if present, else GeoTIFF keys.
-fn header_epsg(header: &las::Header) -> Option<u32> {
-    if let Some(wkt) = header.get_wkt_crs_bytes() {
-        if let Some(code) = crs::epsg_from_wkt(&String::from_utf8_lossy(wkt)) {
-            return Some(code);
-        }
-    }
-    header
-        .get_geotiff_crs()
-        .ok()
-        .flatten()?
-        .get_projected_crs_geo_key_value()
-        .map(u32::from)
 }
