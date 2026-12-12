@@ -109,7 +109,7 @@ Class numbers above 31 can only be stored in LAS 1.4 files with point format 6 o
 | `pointsmith-core` | `core/` | LAS/LAZ reading and saving, class edits, sections, CRS detection |
 | `pointsmith-imagery` | `imagery/` | Imagery sources, tile and COG streaming, projections, caching |
 
-Run the tests with `cargo test --workspace`.
+Run the tests with `cargo test --workspace`. See [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 
