@@ -33,6 +33,9 @@ natively on Windows, macOS and Linux and handles tiles of tens of millions of po
   (View menu) with `{lat}`, `{lon}`, `{zoom}` and `{look}`.
 - **Updates.** At startup the app asks GitHub whether there is a newer release, and shows a button
   if so. **Help > Check for updates** does it on demand; the startup check can be turned off there.
+- **Coordinates under the mouse.** Every view shows X, Y, elevation and latitude/longitude.
+- **Settings** (File menu, or Ctrl+,). Add and recolor point classes, set the coordinate system of a
+  file that lacks one, pick a background color and change the keyboard shortcuts.
 - **Several tiles at once.** Open a `.vpc` (from `terrio vpc build` or `pdal_wrench build_vpc`),
   tick the tiles to load, and edit them as one cloud; each edit is saved into its own tile.
 - **Open by dropping.** Drag a .las, .laz or .vpc file onto the window to open it; unsaved edits are
