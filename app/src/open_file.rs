@@ -5,11 +5,19 @@ use eframe::egui::{self, Color32, RichText};
 
 use crate::App;
 
+/// Whether `path` is a virtual point cloud.
+pub fn is_vpc(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("vpc"))
+}
+
 /// Whether `path` looks like a point cloud this app opens.
 pub fn is_point_cloud(path: &std::path::Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("las") || e.eq_ignore_ascii_case("laz"))
+    is_vpc(path)
+        || path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("las") || e.eq_ignore_ascii_case("laz"))
 }
 
 impl App {
@@ -47,7 +55,7 @@ impl App {
             let text = if ok {
                 "Drop to open the point cloud"
             } else {
-                "Drop a .las or .laz file to open it"
+                "Drop a .las, .laz or .vpc file to open it"
             };
             let rect = ctx.content_rect();
             let painter = ctx.layer_painter(egui::LayerId::new(
@@ -83,7 +91,7 @@ impl App {
                     );
                 }
             }
-            None => self.status = "Only .las and .laz files can be opened".into(),
+            None => self.status = "Only .las, .laz and .vpc files can be opened".into(),
         }
     }
 
@@ -145,6 +153,7 @@ mod tests {
             "b.LAZ",
             r"D:\x\N091E300_LAS_Phase3.las",
             "/t/tile.Las",
+            "county.vpc",
         ] {
             assert!(is_point_cloud(std::path::Path::new(ok)), "{ok}");
         }

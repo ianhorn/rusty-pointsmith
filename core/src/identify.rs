@@ -33,15 +33,14 @@ pub struct PointInfo {
 impl PointCloud {
     /// Read point `index` from the source file (LAS or LAZ).
     pub fn point_info(&self, index: usize) -> Result<PointInfo, Error> {
-        let path = self
-            .source_path()
-            .ok_or_else(|| Error::Unsupported("this cloud has no source file".into()))?
-            .to_path_buf();
+        let (path, local) = self
+            .locate(index)
+            .ok_or_else(|| Error::Unsupported("this point has no source file".into()))?;
         if index >= self.len() {
             return Err(Error::Unsupported(format!("point {index} is out of range")));
         }
         let mut reader = las::Reader::from_path(path)?;
-        reader.seek(index as u64)?;
+        reader.seek(local as u64)?;
         let data = reader.read_points(1)?;
         let p = data
             .points()

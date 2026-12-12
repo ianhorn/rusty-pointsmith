@@ -17,6 +17,7 @@ mod settings;
 mod settings_ui;
 mod shapes;
 mod update;
+mod vpc_ui;
 
 use camera::{InputMode, OrbitCamera, OrthoCamera};
 use eframe::egui::{self, Color32, Stroke};
@@ -181,6 +182,8 @@ struct App {
     crs_override: Option<u32>,
     default_epsg: Option<u32>,
     dialog: settings_ui::Dialog,
+    /// The tiles of a `.vpc` waiting to be chosen.
+    vpc_pick: Option<vpc_ui::VpcPick>,
     /// Points with any of these flag bits are hidden in the plan and 3D views.
     exclude_flags: u8,
     /// Corners of the outline being drawn with the Classify tool (relative coordinates).
@@ -438,6 +441,7 @@ impl App {
             crs_override: None,
             default_epsg: None,
             dialog: Default::default(),
+            vpc_pick: None,
             input: InputMode::Touchpad,
             point_size: 3.0,
             color_rgb: false,
@@ -514,70 +518,82 @@ impl App {
         app
     }
 
+    /// Open a LAS or LAZ file, or list the tiles of a `.vpc` to choose from.
     fn open(&mut self, state: &RenderState, path: &str) {
+        if open_file::is_vpc(std::path::Path::new(path)) {
+            self.choose_tiles(path);
+            return;
+        }
         let start = std::time::Instant::now();
         match PointCloud::load_las(path) {
-            Ok(cloud) => {
-                let vertices: Vec<Vertex> = cloud
-                    .positions
-                    .iter()
-                    .zip(&cloud.classes)
-                    .zip(&cloud.flags)
-                    .enumerate()
-                    .map(|(i, ((p, &c), &f))| {
-                        Vertex::new(*p, self.classes.color(c), c, f, cloud.color(i))
-                    })
-                    .collect();
-                with_renderer(state, |r| r.set_points(&state.device, &vertices));
-                self.camera.request_frame(cloud.min, cloud.max);
-                self.plan_cam.depth_z = Some((cloud.min[2], cloud.max[2]));
-                self.plan_cam
-                    .request_fit([cloud.min[0], cloud.min[1]], [cloud.max[0], cloud.max[1]]);
-                let mut h = [0usize; 256];
-                for &k in &cloud.classes {
-                    h[k as usize] += 1;
-                }
-                self.class_counts = (0u8..=255)
-                    .map(|k| (k, h[k as usize]))
-                    .filter(|(_, n)| *n > 0)
-                    .collect();
-                // Start with everything except ground, the usual thing to reclassify.
-                self.from = self
-                    .class_counts
-                    .iter()
-                    .map(|&(c, _)| c)
-                    .filter(|&c| c != 2)
-                    .collect();
-                self.status = format!(
-                    "{path}: {} points loaded in {:.1}s",
-                    cloud.len(),
-                    start.elapsed().as_secs_f32()
-                );
-                self.flag_counts = [0; 4];
-                for &f in &cloud.flags {
-                    for (bit, n) in self.flag_counts.iter_mut().enumerate() {
-                        *n += ((f >> bit) & 1) as usize;
-                    }
-                }
-                self.crs_override = None;
-                self.imagery.on_cloud_loaded(&cloud);
-                self.cloud = Some(cloud);
-                self.lookups = Default::default();
-                // For a file without a coordinate system, the saved choice.
-                self.apply_crs();
-                self.section_line = None;
-                self.awaiting_width = false;
-                self.profile = None;
-                self.undo.clear();
-                self.imagery.clear_image(state);
-                self.clear_selection();
-                self.crop = None;
-                self.crop_draft.clear();
-                self.identified = None;
-                self.view = View::Scene;
-            }
+            Ok(cloud) => self.show_cloud(state, cloud, path, start),
             Err(e) => self.status = format!("Failed to open {path}: {e}"),
         }
+    }
+
+    /// Make a freshly loaded cloud the one being edited.
+    fn show_cloud(
+        &mut self,
+        state: &RenderState,
+        cloud: PointCloud,
+        path: &str,
+        start: std::time::Instant,
+    ) {
+        let vertices: Vec<Vertex> = cloud
+            .positions
+            .iter()
+            .zip(&cloud.classes)
+            .zip(&cloud.flags)
+            .enumerate()
+            .map(|(i, ((p, &c), &f))| Vertex::new(*p, self.classes.color(c), c, f, cloud.color(i)))
+            .collect();
+        with_renderer(state, |r| r.set_points(&state.device, &vertices));
+        self.camera.request_frame(cloud.min, cloud.max);
+        self.plan_cam.depth_z = Some((cloud.min[2], cloud.max[2]));
+        self.plan_cam
+            .request_fit([cloud.min[0], cloud.min[1]], [cloud.max[0], cloud.max[1]]);
+        let mut h = [0usize; 256];
+        for &k in &cloud.classes {
+            h[k as usize] += 1;
+        }
+        self.class_counts = (0u8..=255)
+            .map(|k| (k, h[k as usize]))
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        // Start with everything except ground, the usual thing to reclassify.
+        self.from = self
+            .class_counts
+            .iter()
+            .map(|&(c, _)| c)
+            .filter(|&c| c != 2)
+            .collect();
+        self.status = format!(
+            "{path}: {} points loaded in {:.1}s",
+            cloud.len(),
+            start.elapsed().as_secs_f32()
+        );
+        self.flag_counts = [0; 4];
+        for &f in &cloud.flags {
+            for (bit, n) in self.flag_counts.iter_mut().enumerate() {
+                *n += ((f >> bit) & 1) as usize;
+            }
+        }
+        self.crs_override = None;
+        self.imagery.on_cloud_loaded(&cloud);
+        self.cloud = Some(cloud);
+        self.lookups = Default::default();
+        // For a file without a coordinate system, the saved choice.
+        self.apply_crs();
+        self.section_line = None;
+        self.awaiting_width = false;
+        self.profile = None;
+        self.undo.clear();
+        self.imagery.clear_image(state);
+        self.clear_selection();
+        self.crop = None;
+        self.crop_draft.clear();
+        self.identified = None;
+        self.view = View::Scene;
     }
 
     /// The point the user sees under `cursor`: of all points within a few
@@ -1145,6 +1161,23 @@ impl App {
         let Some(cloud) = self.cloud.as_mut() else {
             return;
         };
+        if cloud.vpc_path().is_some() {
+            // Several tiles: copies of all of them, and of the list, go into one folder.
+            let Some(folder) = rfd::FileDialog::new()
+                .set_title("Save copies of the loaded tiles in an empty folder")
+                .pick_folder()
+            else {
+                return;
+            };
+            self.status = match cloud.save_copies(&folder) {
+                Ok((n, vpc)) => format!(
+                    "Saved copies with {n} changed points; now editing {}",
+                    vpc.display()
+                ),
+                Err(e) => format!("Save failed: {e}"),
+            };
+            return;
+        }
         let ext = if cloud.source_is_compressed() {
             "laz"
         } else {
@@ -1352,6 +1385,7 @@ impl eframe::App for App {
         self.identify_window(ui.ctx());
         self.handle_dropped_files(ui.ctx());
         self.confirm_open_window(ui.ctx());
+        self.vpc_window(ui.ctx(), state.as_ref());
         self.export_window(ui.ctx());
         self.update_checks(ui.ctx());
 
@@ -1497,7 +1531,7 @@ impl eframe::App for App {
 
 fn pick_las() -> Option<String> {
     rfd::FileDialog::new()
-        .add_filter("LAS / LAZ point cloud", &["las", "laz"])
+        .add_filter("Point cloud (LAS, LAZ, VPC)", &["las", "laz", "vpc"])
         .pick_file()
         .map(|p| p.to_string_lossy().into_owned())
 }

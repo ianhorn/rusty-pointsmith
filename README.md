@@ -33,7 +33,9 @@ natively on Windows, macOS and Linux and handles tiles of tens of millions of po
   (View menu) with `{lat}`, `{lon}`, `{zoom}` and `{look}`.
 - **Updates.** At startup the app asks GitHub whether there is a newer release, and shows a button
   if so. **Help > Check for updates** does it on demand; the startup check can be turned off there.
-- **Open by dropping.** Drag a .las or .laz file onto the window to open it; unsaved edits are
+- **Several tiles at once.** Open a `.vpc` (from `terrio vpc build` or `pdal_wrench build_vpc`),
+  tick the tiles to load, and edit them as one cloud; each edit is saved into its own tile.
+- **Open by dropping.** Drag a .las, .laz or .vpc file onto the window to open it; unsaved edits are
   never discarded without asking.
 - **Imagery underlay.** Supported sources are ArcGIS REST, WMS, XYZ/WMTS tiles, and GeoTIFF:
   - **GeoTIFF:** either a local file or a Cloud-Optimized GeoTIFF **streamed from a URL** with
