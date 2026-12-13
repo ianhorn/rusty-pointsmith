@@ -261,12 +261,27 @@ impl App {
         if hit(ui, Command::Points) {
             self.points_open = !self.points_open;
         }
+        if hit(ui, Command::Rgb) {
+            self.toggle_rgb();
+        }
+        if hit(ui, Command::EyeDome) {
+            self.edl = !self.edl;
+        }
         if hit(ui, Command::Settings) {
             self.dialog.open = !self.dialog.open;
         }
         self.handle_escape(ui, req);
         if ui.input(|i| i.key_pressed(egui::Key::F1)) || pressed(ui, egui::Key::Questionmark) {
             self.show_help = !self.show_help;
+        }
+    }
+
+    /// Color by the file's RGB or by class.
+    fn toggle_rgb(&mut self) {
+        match &self.cloud {
+            Some(c) if c.has_rgb() => self.color_rgb = !self.color_rgb,
+            Some(_) => self.status = "This file has no RGB colors".into(),
+            None => {}
         }
     }
 
@@ -985,6 +1000,42 @@ impl App {
                 {
                     self.points_open = !self.points_open;
                 }
+                let has_rgb = self.cloud.as_ref().is_some_and(|c| c.has_rgb());
+                if ui
+                    .add_enabled_ui(has_rgb, |ui| {
+                        ui.add_sized(
+                            [88.0, 32.0],
+                            egui::Button::new(format!("RGB  {}", self.keymap.label(Command::Rgb)))
+                                .selected(self.use_rgb()),
+                        )
+                    })
+                    .inner
+                    .on_hover_text(format!(
+                        "Color points with the RGB stored in the file, instead of by class ({})",
+                        self.keymap.label(Command::Rgb)
+                    ))
+                    .on_disabled_hover_text("Open a file with RGB colors")
+                    .clicked()
+                {
+                    self.toggle_rgb();
+                }
+                if ui
+                    .add_sized(
+                        [88.0, 32.0],
+                        egui::Button::new(format!(
+                            "Eye-dome  {}",
+                            self.keymap.label(Command::EyeDome)
+                        ))
+                        .selected(self.edl),
+                    )
+                    .on_hover_text(format!(
+                        "Eye-dome lighting: shades the 3D view by depth ({}). Strength is in Settings > Display.",
+                        self.keymap.label(Command::EyeDome)
+                    ))
+                    .clicked()
+                {
+                    self.edl = !self.edl;
+                }
                 if ui
                     .add_sized(
                         [88.0, 32.0],
@@ -1267,33 +1318,6 @@ impl App {
                     }
                 });
                 self.point_size_control(ui);
-                let has_rgb = self.cloud.as_ref().is_some_and(|c| c.has_rgb());
-                let mut rgb = self.use_rgb();
-                ui.horizontal(|ui| {
-                    ui.label("Color by");
-                    ui.selectable_value(&mut rgb, false, "Class");
-                    ui.add_enabled_ui(has_rgb, |ui| {
-                        ui.selectable_value(&mut rgb, true, "RGB")
-                            .on_hover_text(
-                                "The color stored in the file, such as from aerial photos",
-                            )
-                            .on_disabled_hover_text("This file has no RGB colors");
-                    });
-                });
-                if rgb != self.use_rgb() {
-                    self.color_rgb = rgb;
-                }
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.edl, "Eye-dome lighting").on_hover_text(
-                    "Shades the 3D view by depth, so shapes stand out without relying on color",
-                );
-                    if self.edl {
-                        ui.add(
-                            egui::Slider::new(&mut self.edl_strength, 0.05..=2.0).show_value(false),
-                        )
-                        .on_hover_text("Strength");
-                    }
-                });
                 ui.separator();
                 if self.class_counts.is_empty() {
                     ui.weak("Open a file to list its classes");
@@ -1559,6 +1583,8 @@ impl App {
                 (key(Oblique), "Open the oblique viewer at the spot under the mouse (enter your own link in the View menu first)"),
                 (key(Points), "Points panel: turn classes on and off"),
                 (key(Imagery), "Imagery panel"),
+                (key(Rgb), "Color points by the file's RGB, or by class"),
+                (key(EyeDome), "Eye-dome lighting in the 3D view (strength in Settings)"),
                 (&settings, "Settings, including changing the shortcuts above"),
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
                 ("Delete", "Profile: clear the lines (Classify, Measure) or close it (Navigate, Identify)"),
