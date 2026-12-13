@@ -306,6 +306,32 @@ impl App {
     }
 
     fn keyboard_tab(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("I use the mouse with my:");
+            for (name, map, tip) in [
+                (
+                    "Right hand",
+                    Keymap::default(),
+                    "Shortcuts on the left side of the keyboard. Replaces any keys you changed.",
+                ),
+                (
+                    "Left hand",
+                    Keymap::left_hand_mouse(),
+                    "Shortcuts on the right side of the keyboard. Replaces any keys you changed.",
+                ),
+            ] {
+                if ui
+                    .selectable_label(self.keymap == map, name)
+                    .on_hover_text(tip)
+                    .clicked()
+                {
+                    self.keymap = map;
+                    self.dialog.capturing = None;
+                    self.dialog.note.clear();
+                }
+            }
+        });
+        ui.separator();
         ui.weak("Click a key, then press the new one. Esc cancels.");
         if let Some(command) = self.dialog.capturing {
             let pressed = ui.input(|i| {
@@ -361,16 +387,5 @@ impl App {
                     ui.end_row();
                 }
             });
-        if ui
-            .add_enabled(
-                self.keymap != Keymap::default(),
-                egui::Button::new("Reset all to defaults"),
-            )
-            .clicked()
-        {
-            self.keymap = Keymap::default();
-            self.dialog.capturing = None;
-            self.dialog.note.clear();
-        }
     }
 }

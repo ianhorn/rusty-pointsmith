@@ -18,10 +18,11 @@ pub enum Command {
     Points,
     Imagery,
     Oblique,
+    Settings,
 }
 
 /// Each command with its saved identifier, its description and its default key.
-const COMMANDS: [(Command, &str, &str, Key); 14] = [
+const COMMANDS: [(Command, &str, &str, Key); 15] = [
     (Command::Navigate, "navigate", "Navigate tool", Key::V),
     (Command::Identify, "identify", "Identify tool", Key::I),
     (Command::Area, "area", "Area box tool", Key::A),
@@ -43,7 +44,7 @@ const COMMANDS: [(Command, &str, &str, Key); 14] = [
         Key::T,
     ),
     (Command::Layers, "layers", "Layers panel", Key::L),
-    (Command::Points, "points", "Points panel", Key::P),
+    (Command::Points, "points", "Points panel", Key::F),
     (Command::Imagery, "imagery", "Imagery panel", Key::B),
     (
         Command::Oblique,
@@ -51,6 +52,7 @@ const COMMANDS: [(Command, &str, &str, Key); 14] = [
         "Oblique viewer under the mouse",
         Key::O,
     ),
+    (Command::Settings, "settings", "Settings window", Key::G),
 ];
 
 /// Keys that already do something else, so no command may take them.
@@ -90,6 +92,33 @@ impl Default for Keymap {
 }
 
 impl Keymap {
+    /// Keys under the right hand, for someone who uses the mouse with the left. The
+    /// default keys are under the left hand.
+    pub fn left_hand_mouse() -> Self {
+        use Command::*;
+        let mut map = Self::default();
+        for (command, key) in [
+            (Navigate, Key::M),
+            (Identify, Key::I),
+            (Area, Key::Semicolon),
+            (Section, Key::L),
+            (Classify, Key::Comma),
+            (Measure, Key::Period),
+            (View3d, Key::Num8),
+            (ViewPlan, Key::Num9),
+            (ViewProfile, Key::Num0),
+            (SwitchLayout, Key::Y),
+            (Layers, Key::K),
+            (Points, Key::J),
+            (Imagery, Key::N),
+            (Oblique, Key::O),
+            (Settings, Key::H),
+        ] {
+            map.keys[Self::index(command)] = key;
+        }
+        map
+    }
+
     pub fn commands() -> impl Iterator<Item = (Command, &'static str)> {
         COMMANDS.iter().map(|c| (c.0, c.2))
     }
@@ -164,6 +193,16 @@ mod tests {
         assert_eq!(map.key(Command::Section), Key::V);
         assert_eq!(map.bind(Command::Navigate, Key::Escape), Err(()));
         assert_eq!(map.key(Command::Navigate), Key::S);
+    }
+
+    #[test]
+    fn the_left_hand_mouse_keys_are_distinct_and_survive_saving() {
+        let map = Keymap::left_hand_mouse();
+        for (i, key) in map.keys.iter().enumerate() {
+            assert!(!is_reserved(*key));
+            assert!(!map.keys[..i].contains(key), "{key:?} is used twice");
+        }
+        assert!(Keymap::from_saved(&map.to_saved()) == map);
     }
 
     #[test]

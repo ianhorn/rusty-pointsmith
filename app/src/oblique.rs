@@ -10,18 +10,20 @@ use eframe::egui;
 
 use crate::{App, View};
 
-/// The link used until the user sets their own (View menu). `pin` makes the
-/// viewer drop a pin there and open the oblique photo of it; with `ll` alone it
-/// only shows the map.
-/// `look` picks which way the photo faces.
-pub const DEFAULT_URL: &str =
-    "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}&pin={lat}%2C{lon}&look={look}";
+/// The link used until the user sets their own (View menu). There is none unless the app
+/// was built with `POINTSMITH_OBLIQUE_URL` set.
+pub const DEFAULT_URL: &str = match option_env!("POINTSMITH_OBLIQUE_URL") {
+    Some(url) => url,
+    None => "",
+};
 
-/// Earlier defaults; saved settings holding one are upgraded to `DEFAULT_URL`.
-pub const OLD_DEFAULT_URLS: [&str; 3] = [
+/// Links earlier versions filled in by themselves. Saved settings holding one the user
+/// never chose go back to `DEFAULT_URL`.
+pub const OLD_DEFAULT_URLS: [&str; 4] = [
     "https://kygis.xyz/viewer/?zoom=17.5&ll={lat}%2C{lon}",
     "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}",
     "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}&pin={lat}%2C{lon}",
+    "https://kygis.xyz/viewer/?zoom={zoom}&ll={lat}%2C{lon}&pin={lat}%2C{lon}&look={look}",
 ];
 
 /// The compass direction (north, east, south or west) nearest to `azimuth_deg`
@@ -140,6 +142,10 @@ impl App {
     /// Open the viewer at `spot` in the web browser.
     pub(crate) fn open_oblique(&mut self, spot: Spot) {
         let Some(cloud) = &self.cloud else { return };
+        if self.oblique_url.trim().is_empty() {
+            self.status = "No oblique viewer link yet: enter yours in the View menu".into();
+            return;
+        }
         let Some(proj) = self.imagery.projection() else {
             self.status =
                 "Can't open the oblique viewer: the file's coordinate system is unknown".into();
@@ -217,8 +223,14 @@ mod tests {
     #[test]
     fn fills_the_template() {
         assert_eq!(
-            link(DEFAULT_URL, 38.1133571, -84.5821394, 17.54, "east"),
-            "https://kygis.xyz/viewer/?zoom=17.5&ll=38.113357%2C-84.582139&pin=38.113357%2C-84.582139&look=east"
+            link(
+                "https://example.com/?zoom={zoom}&ll={lat}%2C{lon}&look={look}",
+                38.1133571,
+                -84.5821394,
+                17.54,
+                "east"
+            ),
+            "https://example.com/?zoom=17.5&ll=38.113357%2C-84.582139&look=east"
         );
     }
 

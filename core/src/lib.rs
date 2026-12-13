@@ -39,6 +39,22 @@ pub struct EditRecord {
     pub new: u8,
 }
 
+impl EditRecord {
+    /// Drop the points in `removed` and renumber the ones after it, once those points have
+    /// left the cloud.
+    pub fn forget(&mut self, removed: &std::ops::Range<usize>) {
+        let (start, end) = (removed.start as u32, removed.end as u32);
+        let kept: Vec<(u32, u8)> = self
+            .indices
+            .iter()
+            .zip(&self.old)
+            .filter(|&(i, _)| !(start..end).contains(i))
+            .map(|(&i, &c)| (if i >= end { i - (end - start) } else { i }, c))
+            .collect();
+        (self.indices, self.old) = kept.into_iter().unzip();
+    }
+}
+
 /// A loaded tile. Coordinates are stored relative to `origin` as f32 so they
 /// render precisely on the GPU even for large projected coordinates.
 pub struct PointCloud {
@@ -77,14 +93,7 @@ struct Tile {
 impl PointCloud {
     /// Build a cloud from parts (no backing file, so it cannot be saved).
     pub fn from_parts(origin: [f64; 3], positions: Vec<[f32; 3]>, classes: Vec<u8>) -> Self {
-        let mut min = [f32::MAX; 3];
-        let mut max = [f32::MIN; 3];
-        for p in &positions {
-            for i in 0..3 {
-                min[i] = min[i].min(p[i]);
-                max[i] = max[i].max(p[i]);
-            }
-        }
+        let (min, max) = bounds_of(&positions);
         let baseline = classes.clone();
         let flags = vec![0u8; classes.len()];
         Self {
@@ -348,18 +357,131 @@ impl PointCloud {
 
     /// Load a .las or .laz file.
     pub fn load_las(path: impl AsRef<Path>) -> Result<Self, Error> {
-        Self::load_tiles(&[(0, path.as_ref().to_path_buf())])
+        Self::load_tiles(&[(0, path.as_ref().to_path_buf())], None)
     }
 
     /// Load tiles of the `.vpc` at `vpc` as one cloud. `tiles` are
     /// `(position in the .vpc, file)`.
     pub fn load_vpc(vpc: &Path, tiles: &[(usize, PathBuf)]) -> Result<Self, Error> {
-        let mut cloud = Self::load_tiles(tiles)?;
+        let mut cloud = Self::load_tiles(tiles, None)?;
         cloud.vpc = Some(vpc.to_path_buf());
         Ok(cloud)
     }
 
-    fn load_tiles(files: &[(usize, PathBuf)]) -> Result<Self, Error> {
+    /// The changed points of the loaded tile at `vpc_index` in the `.vpc`, or `None` if that
+    /// tile is not loaded.
+    pub fn loaded_tile(&self, vpc_index: usize) -> Option<usize> {
+        let t = self.tiles.iter().find(|t| t.vpc_index == vpc_index)?;
+        let start = t.start as u32;
+        Some(self.dirty.range(start..start + t.len as u32).count())
+    }
+
+    /// Load one more tile of the `.vpc`, after the points already here. Nothing changes if
+    /// it cannot be loaded.
+    pub fn add_tile(&mut self, vpc_index: usize, path: &Path) -> Result<(), Error> {
+        let tile = Self::read_tile(self.origin, vpc_index, path)?;
+        self.append_tile(tile)
+    }
+
+    /// The first half of `add_tile`: read the file, placed to line up with a cloud whose
+    /// origin is `origin`. Takes no cloud, so it can run on another thread.
+    pub fn read_tile(origin: [f64; 3], vpc_index: usize, path: &Path) -> Result<Self, Error> {
+        Self::load_tiles(&[(vpc_index, path.to_path_buf())], Some(origin))
+    }
+
+    /// The second half of `add_tile`: take in what `read_tile` returned.
+    pub fn append_tile(&mut self, mut extra: Self) -> Result<(), Error> {
+        let [tile] = extra.tiles.as_slice() else {
+            return Err(Error::Unsupported("expected one tile".into()));
+        };
+        if self.vpc.is_none()
+            || extra.origin != self.origin
+            || self.loaded_tile(tile.vpc_index).is_some()
+        {
+            return Err(Error::Unsupported("that tile cannot be added".into()));
+        }
+        let same = match (self.crs_epsg, extra.crs_epsg) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => self.crs_wkt == extra.crs_wkt,
+            _ => false,
+        };
+        if !same {
+            return Err(Error::Unsupported(format!(
+                "{} is in a different coordinate system",
+                file_name(&tile.source.path)
+            )));
+        }
+        let start = self.len();
+        if start + extra.len() > u32::MAX as usize {
+            return Err(Error::Unsupported("too many points to open at once".into()));
+        }
+        if self.has_rgb() || extra.has_rgb() {
+            self.rgb.resize(start, [0; 3]);
+            extra.rgb.resize(extra.len(), [0; 3]);
+            self.rgb.append(&mut extra.rgb);
+        }
+        self.positions.append(&mut extra.positions);
+        self.classes.append(&mut extra.classes);
+        self.flags.append(&mut extra.flags);
+        self.baseline.append(&mut extra.baseline);
+        for t in &mut extra.tiles {
+            t.start += start;
+        }
+        self.tiles.append(&mut extra.tiles);
+        (self.min, self.max) = bounds_of(&self.positions);
+        Ok(())
+    }
+
+    /// Take a tile's points out of the cloud; its file is not touched. Refused for the last
+    /// tile and for one with unsaved changes. Returns the point numbers that were removed,
+    /// for `EditRecord::forget`.
+    pub fn remove_tile(&mut self, vpc_index: usize) -> Result<std::ops::Range<usize>, Error> {
+        let at = self
+            .tiles
+            .iter()
+            .position(|t| t.vpc_index == vpc_index)
+            .ok_or_else(|| Error::Unsupported("that tile is not loaded".into()))?;
+        if self.tiles.len() == 1 {
+            return Err(Error::Unsupported(
+                "the last tile cannot be unloaded".into(),
+            ));
+        }
+        if self.loaded_tile(vpc_index) != Some(0) {
+            return Err(Error::Unsupported(
+                "that tile has unsaved changes; save first".into(),
+            ));
+        }
+        let tile = self.tiles.remove(at);
+        let range = tile.start..tile.start + tile.len;
+        self.positions.drain(range.clone());
+        self.classes.drain(range.clone());
+        self.flags.drain(range.clone());
+        self.baseline.drain(range.clone());
+        if self.has_rgb() {
+            self.rgb.drain(range.clone());
+        }
+        self.dirty = self
+            .dirty
+            .iter()
+            .map(|&i| {
+                if i as usize >= range.end {
+                    i - tile.len as u32
+                } else {
+                    i
+                }
+            })
+            .collect();
+        for t in &mut self.tiles {
+            if t.start > tile.start {
+                t.start -= tile.len;
+            }
+        }
+        (self.min, self.max) = bounds_of(&self.positions);
+        Ok(range)
+    }
+
+    /// `origin` is given when the points must line up with a cloud already loaded.
+    fn load_tiles(files: &[(usize, PathBuf)], origin: Option<[f64; 3]>) -> Result<Self, Error> {
         // The headers first: they give a common origin and must agree on the coordinate system.
         let mut min = [f64::MAX; 3];
         let mut max = [f64::MIN; 3];
@@ -404,7 +526,7 @@ impl PointCloud {
         if total > u32::MAX as u64 {
             return Err(Error::Unsupported("too many points to open at once".into()));
         }
-        let origin = [0.5 * (min[0] + max[0]), 0.5 * (min[1] + max[1]), min[2]];
+        let origin = origin.unwrap_or([0.5 * (min[0] + max[0]), 0.5 * (min[1] + max[1]), min[2]]);
 
         let total = total as usize;
         let mut positions: Vec<[f32; 3]> = Vec::with_capacity(total);
@@ -473,6 +595,18 @@ impl PointCloud {
         }
         Ok(cloud)
     }
+}
+
+fn bounds_of(positions: &[[f32; 3]]) -> ([f32; 3], [f32; 3]) {
+    let mut min = [f32::MAX; 3];
+    let mut max = [f32::MIN; 3];
+    for p in positions {
+        for i in 0..3 {
+            min[i] = min[i].min(p[i]);
+            max[i] = max[i].max(p[i]);
+        }
+    }
+    (min, max)
 }
 
 fn file_name(path: &Path) -> String {
@@ -880,6 +1014,35 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("a.las")).unwrap(), a);
         let b = PointCloud::load_las(dir.join("b.las")).unwrap();
         assert_eq!((b.classes[3], b.classes[49], b.classes[4]), (9, 9, 2));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn tiles_can_be_unloaded_and_loaded_again() {
+        let (dir, mut cloud) = two_tiles("unload");
+        let mut rec = cloud.reclassify(&[1, 103], 9);
+        // Edited tiles stay loaded.
+        assert!(cloud.remove_tile(0).is_err());
+        cloud.save().unwrap();
+
+        let removed = cloud.remove_tile(0).unwrap();
+        assert_eq!(removed, 0..100);
+        assert_eq!((cloud.len(), cloud.loaded_tile(0)), (50, None));
+        assert!(cloud.remove_tile(1).is_err());
+        rec.forget(&removed);
+        assert_eq!((rec.indices.as_slice(), rec.old.len()), (&[3u32][..], 1));
+        cloud.undo(&rec);
+        assert_eq!(cloud.loaded_tile(1), Some(1));
+
+        cloud.add_tile(0, &dir.join("a.las")).unwrap();
+        assert!(cloud.add_tile(0, &dir.join("a.las")).is_err());
+        assert_eq!(cloud.len(), 150);
+        assert_eq!(cloud.locate(51).unwrap().1, 1);
+        assert_eq!(cloud.point_info(51).unwrap().x, 1001.0);
+        assert_eq!(cloud.classes[51], 9);
+        assert_eq!(cloud.save().unwrap(), 1);
+        let b = PointCloud::load_las(dir.join("b.las")).unwrap();
+        assert_eq!(b.classes[3], 6);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
