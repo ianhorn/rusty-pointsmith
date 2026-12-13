@@ -303,6 +303,11 @@ impl App {
                 }
             }
         });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label("Eye-dome lighting strength");
+            ui.add(egui::Slider::new(&mut self.edl_strength, 0.05..=2.0).show_value(false));
+        });
     }
 
     fn keyboard_tab(&mut self, ui: &mut egui::Ui) {
