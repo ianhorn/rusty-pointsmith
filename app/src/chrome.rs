@@ -5,6 +5,7 @@ use pointsmith_core::{FLAG_KEY_POINT, FLAG_OVERLAP, FLAG_SYNTHETIC, FLAG_WITHHEL
 
 use crate::camera::InputMode;
 use crate::keys::Command;
+use crate::settings_ui::Tab;
 use crate::{Action, App, Layout, Requests, Tool, View, WidthMode};
 
 pub(crate) const ACCENT: Color32 = Color32::from_rgb(90, 190, 255);
@@ -197,6 +198,14 @@ impl App {
         if ui.ctx().egui_wants_keyboard_input() || self.dialog.capturing.is_some() {
             return;
         }
+        // Second keys for save and undo, within reach of the right hand. They are consumed
+        // so that Enter and Backspace do not also act on a drawing.
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
+            req.save = true;
+        }
+        if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Backspace)) {
+            req.action = Some(Action::Undo);
+        }
         if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Comma)) {
             self.dialog.open = !self.dialog.open;
         }
@@ -252,6 +261,9 @@ impl App {
         if hit(ui, Command::Points) {
             self.points_open = !self.points_open;
         }
+        if hit(ui, Command::Settings) {
+            self.dialog.open = !self.dialog.open;
+        }
         self.handle_escape(ui, req);
         if ui.input(|i| i.key_pressed(egui::Key::F1)) || pressed(ui, egui::Key::Questionmark) {
             self.show_help = !self.show_help;
@@ -287,15 +299,6 @@ impl App {
                     }
                     ui.separator();
                     if ui
-                        .add(egui::Button::new("Settings...").shortcut_text("Ctrl+,"))
-                        .on_hover_text("Point classes, coordinate system, background and shortcuts")
-                        .clicked()
-                    {
-                        self.dialog.open = true;
-                        ui.close();
-                    }
-                    ui.separator();
-                    if ui
                         .add_enabled(self.cloud.is_some(), egui::Button::new("Export surface..."))
                         .on_hover_text("DEM, DSM or height above ground, as a Cloud-Optimized GeoTIFF or other format")
                         .clicked()
@@ -317,9 +320,9 @@ impl App {
                         .on_hover_text(format!("Shortcut: {}", self.keymap.label(Command::Imagery)));
                     ui.separator();
                     ui.label(format!("Oblique viewer link ({})", self.keymap.label(Command::Oblique)));
-                    ui.add(egui::TextEdit::singleline(&mut self.oblique_url).desired_width(360.0))
+                    ui.add(egui::TextEdit::singleline(&mut self.oblique_url).desired_width(360.0).hint_text("https://your.viewer/?ll={lat},{lon}"))
                         .on_hover_text("Opened in the browser by the oblique viewer key. {lat} and {lon} are replaced with the spot under the mouse (pin= opens the oblique photo there), {look} with the compass direction the 3D camera faces, and {zoom} with the web-map zoom level that matches the current view.");
-                    if self.oblique_url != crate::oblique::DEFAULT_URL && ui.small_button("Reset to default").clicked() {
+                    if !crate::oblique::DEFAULT_URL.is_empty() && self.oblique_url != crate::oblique::DEFAULT_URL && ui.small_button("Reset to default").clicked() {
                         self.oblique_url = crate::oblique::DEFAULT_URL.to_string();
                     }
                 });
@@ -951,7 +954,11 @@ impl App {
                 if ui
                     .add_sized(
                         [88.0, 32.0],
-                        egui::Button::new("Imagery  B").selected(self.imagery.open),
+                        egui::Button::new(format!(
+                            "Imagery  {}",
+                            self.keymap.label(Command::Imagery)
+                        ))
+                        .selected(self.imagery.open),
                     )
                     .on_hover_text(format!(
                         "Background imagery from a web service, clipped and cached ({})",
@@ -964,7 +971,11 @@ impl App {
                 if ui
                     .add_sized(
                         [88.0, 32.0],
-                        egui::Button::new("Points  P").selected(self.points_open),
+                        egui::Button::new(format!(
+                            "Points  {}",
+                            self.keymap.label(Command::Points)
+                        ))
+                        .selected(self.points_open),
                     )
                     .on_hover_text(format!(
                         "Turn classes on and off ({})",
@@ -973,6 +984,22 @@ impl App {
                     .clicked()
                 {
                     self.points_open = !self.points_open;
+                }
+                if ui
+                    .add_sized(
+                        [88.0, 32.0],
+                        egui::Button::new(format!(
+                            "Settings  {}",
+                            self.keymap.label(Command::Settings)
+                        ))
+                        .selected(self.dialog.open),
+                    )
+                    .on_hover_text(
+                        "Point classes, coordinate system, background and shortcuts (also Ctrl+,)",
+                    )
+                    .clicked()
+                {
+                    self.dialog.open = !self.dialog.open;
                 }
                 if ui
                     .add_sized([88.0, 32.0], egui::Button::new("Help  F1"))
@@ -1186,6 +1213,7 @@ impl App {
                         self.keymap.label(Command::Imagery)
                     ));
                 }
+                self.tile_layers(ui);
                 ui.separator();
                 ui.horizontal(|ui| {
                     if ui
@@ -1503,8 +1531,15 @@ impl App {
             .map(key)
             .join(" / ");
         let profile = format!("3D, Plan, Profile ({} needs a cut)", key(ViewProfile));
+        let settings = format!("{} or Ctrl+,", key(Settings));
+        let mut change_keys = false;
         egui::Window::new("Keyboard shortcuts").open(&mut open).resizable(true).default_width(640.0).show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label("Use the mouse with your left hand?");
+                change_keys |= ui.button("Switch the keys in Settings").clicked();
+            });
+            ui.add_space(6.0);
             let section = |ui: &mut egui::Ui, title: &str, rows: &[(&str, &str)]| {
                 ui.label(RichText::new(title).strong().color(ACCENT));
                 egui::Grid::new(title).num_columns(2).spacing([24.0, 3.0]).show(ui, |ui| {
@@ -1521,16 +1556,16 @@ impl App {
                 (key(SwitchLayout), "Switch between one full-window view and the split layout"),
                 (&tools, "Tools: Navigate, Identify, Area box, Section, Classify, Measure"),
                 (key(Layers), "Layers: turn points and imagery on and off"),
-                (key(Oblique), "Open the oblique viewer at the spot under the mouse (link set in the View menu)"),
+                (key(Oblique), "Open the oblique viewer at the spot under the mouse (enter your own link in the View menu first)"),
                 (key(Points), "Points panel: turn classes on and off"),
                 (key(Imagery), "Imagery panel"),
-                ("Ctrl+,", "Settings, including changing the shortcuts above"),
+                (&settings, "Settings, including changing the shortcuts above"),
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
                 ("Delete", "Profile: clear the lines (Classify, Measure) or close it (Navigate, Identify)"),
                 ("F1 or ?", "This window"),
                 ("Drop a file", "Drag a .las, .laz or .vpc file onto the window to open it (asks first if there are unsaved edits)"),
-                ("Ctrl+Z", "Undo the last reclassification"),
-                ("Ctrl+S", "Save"),
+                ("Ctrl+Z or Ctrl+Backspace", "Undo the last reclassification"),
+                ("Ctrl+S or Ctrl+Enter", "Save"),
                 ("Shift or Space + drag", "Pan (any tool)"),
                 ("Pinch, or Ctrl + scroll", "Zoom"),
             ]);
@@ -1587,7 +1622,11 @@ impl App {
             ]);
             });
         });
-        self.show_help = open;
+        self.show_help = open && !change_keys;
+        if change_keys {
+            self.dialog.open = true;
+            self.dialog.tab = Tab::Keyboard;
+        }
     }
 }
 

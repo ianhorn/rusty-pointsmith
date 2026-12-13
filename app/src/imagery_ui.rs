@@ -724,7 +724,7 @@ Off: stream only; nothing is written to disk (parts are still reused during this
                     }
                 });
             }
-            ui.weak("To see draped imagery, hide the Ground class in the Points panel (P).");
+            ui.weak("To see draped imagery, hide the Ground class in the Points panel.");
             ui.separator();
             ui.horizontal(|ui| {
                 let busy = self.pending.is_some();

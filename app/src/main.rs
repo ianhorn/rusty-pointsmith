@@ -184,6 +184,10 @@ struct App {
     dialog: settings_ui::Dialog,
     /// The tiles of a `.vpc` waiting to be chosen.
     vpc_pick: Option<vpc_ui::VpcPick>,
+    /// Every tile of the open `.vpc`, for the Layers panel.
+    vpc_list: Option<(std::path::PathBuf, Vec<pointsmith_core::vpc::VpcTile>)>,
+    /// A tile being loaded or unloaded from the Layers panel.
+    tile_job: Option<vpc_ui::TileJob>,
     /// Points with any of these flag bits are hidden in the plan and 3D views.
     exclude_flags: u8,
     /// Corners of the outline being drawn with the Classify tool (relative coordinates).
@@ -442,6 +446,8 @@ impl App {
             default_epsg: None,
             dialog: Default::default(),
             vpc_pick: None,
+            vpc_list: None,
+            tile_job: None,
             input: InputMode::Touchpad,
             point_size: 3.0,
             color_rgb: false,
@@ -539,27 +545,19 @@ impl App {
         path: &str,
         start: std::time::Instant,
     ) {
-        let vertices: Vec<Vertex> = cloud
-            .positions
-            .iter()
-            .zip(&cloud.classes)
-            .zip(&cloud.flags)
-            .enumerate()
-            .map(|(i, ((p, &c), &f))| Vertex::new(*p, self.classes.color(c), c, f, cloud.color(i)))
-            .collect();
-        with_renderer(state, |r| r.set_points(&state.device, &vertices));
         self.camera.request_frame(cloud.min, cloud.max);
         self.plan_cam.depth_z = Some((cloud.min[2], cloud.max[2]));
         self.plan_cam
             .request_fit([cloud.min[0], cloud.min[1]], [cloud.max[0], cloud.max[1]]);
-        let mut h = [0usize; 256];
-        for &k in &cloud.classes {
-            h[k as usize] += 1;
-        }
-        self.class_counts = (0u8..=255)
-            .map(|k| (k, h[k as usize]))
-            .filter(|(_, n)| *n > 0)
-            .collect();
+        self.status = format!(
+            "{path}: {} points loaded in {:.1}s",
+            cloud.len(),
+            start.elapsed().as_secs_f32()
+        );
+        self.crs_override = None;
+        self.imagery.on_cloud_loaded(&cloud);
+        self.cloud = Some(cloud);
+        self.upload_points(state);
         // Start with everything except ground, the usual thing to reclassify.
         self.from = self
             .class_counts
@@ -567,20 +565,6 @@ impl App {
             .map(|&(c, _)| c)
             .filter(|&c| c != 2)
             .collect();
-        self.status = format!(
-            "{path}: {} points loaded in {:.1}s",
-            cloud.len(),
-            start.elapsed().as_secs_f32()
-        );
-        self.flag_counts = [0; 4];
-        for &f in &cloud.flags {
-            for (bit, n) in self.flag_counts.iter_mut().enumerate() {
-                *n += ((f >> bit) & 1) as usize;
-            }
-        }
-        self.crs_override = None;
-        self.imagery.on_cloud_loaded(&cloud);
-        self.cloud = Some(cloud);
         self.lookups = Default::default();
         // For a file without a coordinate system, the saved choice.
         self.apply_crs();
@@ -594,6 +578,34 @@ impl App {
         self.crop_draft.clear();
         self.identified = None;
         self.view = View::Scene;
+    }
+
+    /// Send the cloud's points to the GPU and count its classes and flags.
+    fn upload_points(&mut self, state: &RenderState) {
+        let Some(cloud) = &self.cloud else { return };
+        let vertices: Vec<Vertex> = cloud
+            .positions
+            .iter()
+            .zip(&cloud.classes)
+            .zip(&cloud.flags)
+            .enumerate()
+            .map(|(i, ((p, &c), &f))| Vertex::new(*p, self.classes.color(c), c, f, cloud.color(i)))
+            .collect();
+        with_renderer(state, |r| r.set_points(&state.device, &vertices));
+        let mut h = [0usize; 256];
+        for &k in &cloud.classes {
+            h[k as usize] += 1;
+        }
+        self.class_counts = (0u8..=255)
+            .map(|k| (k, h[k as usize]))
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        self.flag_counts = [0; 4];
+        for &f in &cloud.flags {
+            for (bit, n) in self.flag_counts.iter_mut().enumerate() {
+                *n += ((f >> bit) & 1) as usize;
+            }
+        }
     }
 
     /// The point the user sees under `cursor`: of all points within a few
@@ -1386,6 +1398,7 @@ impl eframe::App for App {
         self.handle_dropped_files(ui.ctx());
         self.confirm_open_window(ui.ctx());
         self.vpc_window(ui.ctx(), state.as_ref());
+        self.tile_job_window(ui.ctx(), state.as_ref());
         self.export_window(ui.ctx());
         self.update_checks(ui.ctx());
 

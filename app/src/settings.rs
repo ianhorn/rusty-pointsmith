@@ -82,6 +82,8 @@ pub struct Settings {
     split: bool,
     split_ratio: f32,
     oblique_url: String,
+    /// Set once the link is the user's own choice, so it is never replaced again.
+    oblique_url_chosen: bool,
     check_updates: bool,
     color_rgb: bool,
     edl: bool,
@@ -107,6 +109,7 @@ impl Default for Settings {
             split: false,
             split_ratio: 0.5,
             oblique_url: crate::oblique::DEFAULT_URL.to_string(),
+            oblique_url_chosen: false,
             check_updates: true,
             color_rgb: false,
             edl: false,
@@ -147,6 +150,7 @@ impl Settings {
             split: app.layout == Layout::Split,
             split_ratio: app.split_ratio,
             oblique_url: app.oblique_url.clone(),
+            oblique_url_chosen: true,
             check_updates: app.check_updates,
             color_rgb: app.color_rgb,
             edl: app.edl,
@@ -220,9 +224,10 @@ impl Settings {
         app.class_edits = self.classes.iter().cloned().collect();
         app.rebuild_classes();
         app.default_epsg = self.default_epsg;
-        // An empty link, or an earlier default, becomes the current default.
+        // An empty link, or one an earlier version filled in, becomes the current default.
         let url = self.oblique_url.trim();
-        app.oblique_url = if url.is_empty() || crate::oblique::OLD_DEFAULT_URLS.contains(&url) {
+        let filled_in = !self.oblique_url_chosen && crate::oblique::OLD_DEFAULT_URLS.contains(&url);
+        app.oblique_url = if url.is_empty() || filled_in {
             crate::oblique::DEFAULT_URL.to_string()
         } else {
             url.to_string()
