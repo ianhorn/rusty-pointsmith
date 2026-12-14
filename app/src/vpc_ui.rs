@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, Color32, RichText, Stroke};
 use eframe::egui_wgpu::RenderState;
 use pointsmith_core::vpc::{self, VpcTile};
 use pointsmith_core::{Error, PointCloud};
@@ -15,6 +15,11 @@ use crate::{App, View};
 const TICK_ALL_UP_TO: u64 = 50_000_000;
 /// Rough memory needed per point, for the estimate shown.
 const BYTES_PER_POINT: f64 = 40.0;
+
+/// Straight pieces each edge of a tile outline is drawn in.
+const EDGE_PIECES: u32 = 16;
+/// The narrowest, in screen points, that a tile's name is wrapped to.
+const MIN_NAME_WIDTH: f32 = 60.0;
 
 /// A tile being loaded or unloaded, while a message covers the window.
 pub struct TileJob {
@@ -92,6 +97,8 @@ impl App {
             .count();
         let file = path.file_name().unwrap_or_default().to_string_lossy();
         ui.separator();
+        ui.checkbox(&mut self.tile_outlines, "Tile outlines and names")
+            .on_hover_text("Plan and 3D views");
         egui::CollapsingHeader::new(format!("{file} ({loaded} of {} tiles)", tiles.len()))
             .id_salt("vpc_tile_list")
             .default_open(false)
@@ -126,6 +133,71 @@ impl App {
                         }
                     });
             });
+    }
+
+    /// A box around each loaded tile with its name, over the plan or 3D view.
+    pub(crate) fn draw_tile_outlines(&self, painter: &egui::Painter, rect: egui::Rect, view: View) {
+        let (true, Some(cloud), Some((path, tiles))) =
+            (self.tile_outlines, &self.cloud, &self.vpc_list)
+        else {
+            return;
+        };
+        if cloud.vpc_path() != Some(path.as_path()) {
+            return;
+        }
+        let project = |x: f32, y: f32| match view {
+            View::Plan => Some(self.plan_cam.world_to_screen([x, y], rect)),
+            // One height for every tile, so that neighbouring outlines meet.
+            View::Scene => self.camera.project([x, y, cloud.min[2]], rect),
+            View::Profile => None,
+        };
+        let stroke = Stroke::new(1.5, Color32::from_rgb(255, 120, 220));
+        let font = egui::FontId::proportional(13.0);
+        for (index, min, max) in cloud.tile_bounds() {
+            let corners = [
+                [min[0], min[1]],
+                [max[0], min[1]],
+                [max[0], max[1]],
+                [min[0], max[1]],
+            ];
+            // In pieces, so that an edge reaching behind the 3D camera still shows the rest.
+            for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+                let mut last = project(a[0], a[1]);
+                for k in 1..=EDGE_PIECES {
+                    let t = k as f32 / EDGE_PIECES as f32;
+                    let next = project(a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]));
+                    if let (Some(p), Some(q)) = (last, next) {
+                        painter.line_segment([p, q], stroke);
+                    }
+                    last = next;
+                }
+            }
+            let Some(tile) = tiles.get(index) else {
+                continue;
+            };
+            // The name sits just inside the north edge.
+            let (Some(north), Some(centre)) = (
+                project(0.5 * (min[0] + max[0]), max[1]),
+                project(0.5 * (min[0] + max[0]), 0.5 * (min[1] + max[1])),
+            ) else {
+                continue;
+            };
+            // The tile's size on screen.
+            let on_screen: Vec<egui::Pos2> =
+                corners.iter().filter_map(|c| project(c[0], c[1])).collect();
+            let size = egui::Rect::from_points(&on_screen).size();
+            // A long name is wrapped to the tile's width.
+            let wrap = (size.x - 12.0).max(MIN_NAME_WIDTH);
+            let text = painter.layout(tile.name.clone(), font.clone(), Color32::WHITE, wrap);
+            // Left out when the tile is too small on screen to hold it.
+            if size.x < MIN_NAME_WIDTH || size.y < text.size().y {
+                continue;
+            }
+            let at = north + (centre - north).normalized() * (0.5 * text.size().y + 6.0);
+            let label = egui::Rect::from_center_size(at, text.size());
+            painter.rect_filled(label.expand(3.0), 3.0, Color32::from_black_alpha(190));
+            painter.galley(label.min, text, Color32::WHITE);
+        }
     }
 
     /// Show that a tile is loading or unloading, and do it. The message also takes any

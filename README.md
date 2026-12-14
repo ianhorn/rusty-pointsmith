@@ -40,7 +40,8 @@ natively on Windows, macOS and Linux and handles tiles of tens of millions of po
   your left hand, pick **Left hand** on the Keyboard tab to move the shortcuts to the right side of the
   keyboard.
 - **Several tiles at once.** Open a `.vpc` (from `terrio vpc build` or `pdal_wrench build_vpc`),
-  tick the tiles to load, and edit them as one cloud; each edit is saved into its own tile. Load or unload tiles later in the Layers panel (L).
+  tick the tiles to load, and edit them as one cloud; each edit is saved into its own tile. Load or unload tiles later in the Layers panel (L), where
+  you can also turn on an outline and name for each tile.
 - **Open by dropping.** Drag a .las, .laz or .vpc file onto the window to open it; unsaved edits are
   never discarded without asking.
 - **Imagery underlay.** Supported sources are ArcGIS REST, WMS, XYZ/WMTS tiles, and GeoTIFF:

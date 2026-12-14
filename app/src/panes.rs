@@ -130,6 +130,8 @@ impl App {
                     ));
                 }
 
+                self.draw_tile_outlines(&painter, rect, view);
+
                 // Draw a section line: press picks the start point under the
                 // cursor, release picks the end, then the profile opens.
                 // Area box: click corners on the points; Enter or double-click closes it.
@@ -652,6 +654,7 @@ impl App {
                 if show_image && self.imagery.on_top {
                     painter.add(image_callback());
                 }
+                self.draw_tile_outlines(&painter, rect, view);
                 // Outlines of the imagery extent and the Area rectangle.
                 if self.cloud.is_some() {
                     let to_screen = |e: &Extent| -> Vec<egui::Pos2> {

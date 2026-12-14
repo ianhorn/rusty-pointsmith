@@ -88,6 +88,7 @@ pub struct Settings {
     color_rgb: bool,
     edl: bool,
     edl_strength: f32,
+    tile_outlines: bool,
     background: [u8; 3],
     /// Shortcuts that differ from the defaults.
     keys: Vec<(String, String)>,
@@ -114,6 +115,7 @@ impl Default for Settings {
             color_rgb: false,
             edl: false,
             edl_strength: 0.5,
+            tile_outlines: false,
             background: [BACKGROUND.r(), BACKGROUND.g(), BACKGROUND.b()],
             keys: Vec::new(),
             classes: Vec::new(),
@@ -155,6 +157,7 @@ impl Settings {
             color_rgb: app.color_rgb,
             edl: app.edl,
             edl_strength: app.edl_strength,
+            tile_outlines: app.tile_outlines,
             background: app.background,
             keys: app.keymap.to_saved(),
             classes: app
@@ -219,6 +222,7 @@ impl Settings {
         app.color_rgb = self.color_rgb;
         app.edl = self.edl;
         app.edl_strength = self.edl_strength.clamp(0.05, 2.0);
+        app.tile_outlines = self.tile_outlines;
         app.background = self.background;
         app.keymap = Keymap::from_saved(&self.keys);
         app.class_edits = self.classes.iter().cloned().collect();
