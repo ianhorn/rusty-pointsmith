@@ -188,6 +188,8 @@ struct App {
     vpc_list: Option<(std::path::PathBuf, Vec<pointsmith_core::vpc::VpcTile>)>,
     /// A tile being loaded or unloaded from the Layers panel.
     tile_job: Option<vpc_ui::TileJob>,
+    /// Draw a box and name around each tile of a `.vpc`.
+    tile_outlines: bool,
     /// Points with any of these flag bits are hidden in the plan and 3D views.
     exclude_flags: u8,
     /// Corners of the outline being drawn with the Classify tool (relative coordinates).
@@ -447,6 +449,7 @@ impl App {
             dialog: Default::default(),
             vpc_pick: None,
             vpc_list: None,
+            tile_outlines: false,
             tile_job: None,
             input: InputMode::Touchpad,
             point_size: 3.0,

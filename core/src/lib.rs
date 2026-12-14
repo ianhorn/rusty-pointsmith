@@ -88,6 +88,9 @@ struct Tile {
     len: usize,
     /// Its position in the `.vpc`.
     vpc_index: usize,
+    /// The box around its points, relative to the cloud's origin.
+    min: [f32; 3],
+    max: [f32; 3],
 }
 
 impl PointCloud {
@@ -376,6 +379,11 @@ impl PointCloud {
         Some(self.dirty.range(start..start + t.len as u32).count())
     }
 
+    /// Each loaded tile as `(position in the .vpc, min, max)` of its points.
+    pub fn tile_bounds(&self) -> impl Iterator<Item = (usize, [f32; 3], [f32; 3])> + '_ {
+        self.tiles.iter().map(|t| (t.vpc_index, t.min, t.max))
+    }
+
     /// Load one more tile of the `.vpc`, after the points already here. Nothing changes if
     /// it cannot be loaded.
     pub fn add_tile(&mut self, vpc_index: usize, path: &Path) -> Result<(), Error> {
@@ -574,11 +582,14 @@ impl PointCloud {
                 rgb.resize(start, [0; 3]);
                 rgb.extend(colors);
             }
+            let (min, max) = bounds_of(&positions[start..]);
             tiles.push(Tile {
                 source,
                 start,
                 len: positions.len() - start,
                 vpc_index: *vpc_index,
+                min,
+                max,
             });
         }
         if !rgb.is_empty() {
@@ -1035,6 +1046,11 @@ mod tests {
         assert_eq!(cloud.loaded_tile(1), Some(1));
 
         cloud.add_tile(0, &dir.join("a.las")).unwrap();
+        for (vpc_index, min, max) in cloud.tile_bounds() {
+            let first = if vpc_index == 0 { 50 } else { 0 };
+            let len = if vpc_index == 0 { 100 } else { 50 };
+            assert_eq!((min, max), bounds_of(&cloud.positions[first..first + len]));
+        }
         assert!(cloud.add_tile(0, &dir.join("a.las")).is_err());
         assert_eq!(cloud.len(), 150);
         assert_eq!(cloud.locate(51).unwrap().1, 1);
