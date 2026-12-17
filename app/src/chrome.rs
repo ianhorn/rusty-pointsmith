@@ -1760,6 +1760,7 @@ impl App {
                 ("Pinch, or Ctrl + scroll", "Zoom"),
             ]);
             section(ui, "Any view", &[
+                ("Switch sides", "In split view: put the profile on the other side"),
                 ("Home icon, top right", "Zoom to all the visible points"),
             ]);
             section(ui, "3D view", &[

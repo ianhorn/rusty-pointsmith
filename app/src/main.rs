@@ -229,6 +229,8 @@ struct App {
     /// Which of 3D / Plan fills the left pane in the split layout.
     map_view: View,
     split_ratio: f32,
+    /// In the split layout, the profile is on the left and Plan or 3D on the right.
+    profile_left: bool,
     points_open: bool,
     layers_open: bool,
     /// Look for a newer release at startup.
@@ -420,6 +422,7 @@ impl App {
             layout: Layout::Single,
             map_view: View::Scene,
             split_ratio: 0.5,
+            profile_left: false,
             points_open: false,
             layers_open: false,
             export: Default::default(),
@@ -1469,9 +1472,20 @@ impl eframe::App for App {
                 Layout::Split => {
                     const HEADER: f32 = 26.0;
                     const GAP: f32 = 6.0;
+                    const FOOTER: f32 = 32.0;
+                    let footer = egui::Rect::from_min_max(
+                        egui::pos2(full.min.x, full.max.y - FOOTER),
+                        full.max,
+                    );
+                    let full = egui::Rect::from_min_max(full.min, footer.right_top());
                     let total = full.width() - GAP;
-                    let left_w =
-                        (total * self.split_ratio).clamp(240.0, (total - 240.0).max(240.0));
+                    // `split_ratio` is the map's share, whichever side it is on.
+                    let share = if self.profile_left {
+                        1.0 - self.split_ratio
+                    } else {
+                        self.split_ratio
+                    };
+                    let left_w = (total * share).clamp(240.0, (total - 240.0).max(240.0));
                     let left =
                         egui::Rect::from_min_size(full.min, egui::vec2(left_w, full.height()));
                     let right = egui::Rect::from_min_max(
@@ -1489,14 +1503,24 @@ impl eframe::App for App {
                         egui::Sense::drag(),
                     );
                     if drag.dragged() {
-                        self.split_ratio = ((left_w + drag.drag_delta().x) / total).clamp(0.2, 0.8);
+                        let share = ((left_w + drag.drag_delta().x) / total).clamp(0.2, 0.8);
+                        self.split_ratio = if self.profile_left {
+                            1.0 - share
+                        } else {
+                            share
+                        };
                     }
                     if drag.hovered() || drag.dragged() {
                         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
                     }
                     ui.painter()
                         .rect_filled(divider, 0.0, Color32::from_gray(42));
-                    for (pane, view) in [(left, self.map_view), (right, View::Profile)] {
+                    let (map_pane, profile_pane) = if self.profile_left {
+                        (right, left)
+                    } else {
+                        (left, right)
+                    };
+                    for (pane, view) in [(map_pane, self.map_view), (profile_pane, View::Profile)] {
                         let head =
                             egui::Rect::from_min_size(pane.min, egui::vec2(pane.width(), HEADER));
                         let body =
@@ -1510,6 +1534,15 @@ impl eframe::App for App {
                         if let Some(v) = drawn {
                             imagery_view = Some(v);
                         }
+                    }
+                    let button =
+                        egui::Rect::from_center_size(footer.center(), egui::vec2(130.0, 24.0));
+                    if ui
+                        .put(button, egui::Button::new("Switch sides"))
+                        .on_hover_text("Put the profile on the other side")
+                        .clicked()
+                    {
+                        self.profile_left = !self.profile_left;
                     }
                 }
             }
