@@ -306,6 +306,9 @@ impl App {
                         .map(|w| self.camera.project(w, rect));
                         if corners.iter().all(Option::is_some) {
                             let pts: Vec<egui::Pos2> = corners.iter().flatten().copied().collect();
+                            if tool == Tool::Section && !self.awaiting_width {
+                                draw_corner_handles(&painter, &pts);
+                            }
                             painter.add(egui::Shape::closed_line(
                                 pts,
                                 Stroke::new(1.0, Color32::from_rgb(120, 200, 255)),
@@ -729,6 +732,9 @@ impl App {
                             Color32::TRANSPARENT
                         };
                         painter.add(egui::Shape::convex_polygon(pts.to_vec(), fill, stroke));
+                        if tool == Tool::Section && !self.awaiting_width {
+                            draw_corner_handles(&painter, &pts);
+                        }
                     }
                     let pa = self.plan_cam.world_to_screen(a, rect);
                     let pb = self.plan_cam.world_to_screen(b, rect);
@@ -1050,6 +1056,17 @@ impl App {
     }
 }
 
+/// Squares on the corners of the cut, to show they can be dragged.
+fn draw_corner_handles(painter: &egui::Painter, corners: &[egui::Pos2]) {
+    for p in corners {
+        painter.rect_filled(
+            egui::Rect::from_center_size(*p, egui::vec2(8.0, 8.0)),
+            1.5,
+            Color32::from_rgb(120, 200, 255),
+        );
+    }
+}
+
 /// What a press at `p` would grab: an end of the cut (`a`, `b` in screen space), or its
 /// body (inside the swath `quad`, or close to the centre line).
 pub(crate) fn hit_section(
@@ -1060,11 +1077,23 @@ pub(crate) fn hit_section(
 ) -> Option<GrabKind> {
     const END_RADIUS: f32 = 12.0;
     const LINE_REACH: f32 = 8.0;
-    if p.distance(a) <= END_RADIUS {
-        return Some(GrabKind::Start);
-    }
-    if p.distance(b) <= END_RADIUS {
-        return Some(GrabKind::End);
+    // The nearest handle within reach. Ends come first, so they win when the swath is so
+    // thin that its corners sit on top of them.
+    let handles = [
+        (a, GrabKind::Start),
+        (b, GrabKind::End),
+        (quad[0], GrabKind::Corner(0)),
+        (quad[1], GrabKind::Corner(1)),
+        (quad[2], GrabKind::Corner(2)),
+        (quad[3], GrabKind::Corner(3)),
+    ];
+    let nearest = handles
+        .into_iter()
+        .map(|(at, kind)| (p.distance(at), kind))
+        .filter(|(d, _)| *d <= END_RADIUS)
+        .min_by(|x, y| x.0.total_cmp(&y.0));
+    if let Some((_, kind)) = nearest {
+        return Some(kind);
     }
     // Inside the swath: the cross products around the edges all share a sign.
     let mut signs = [false; 4];
@@ -1129,6 +1158,15 @@ mod tests {
         // Outside the swath grabs nothing, so the drag draws a new line.
         assert_eq!(hit_section(pos2(150.0, 200.0), a, b, &q), None);
         assert_eq!(hit_section(pos2(100.0, 20.0), a, b, &q), None);
+    }
+
+    #[test]
+    fn each_corner_can_be_grabbed() {
+        let (a, b, q) = cut();
+        for (k, corner) in q.into_iter().enumerate() {
+            let near = corner + egui::vec2(3.0, -3.0);
+            assert_eq!(hit_section(near, a, b, &q), Some(GrabKind::Corner(k)));
+        }
     }
 
     #[test]
