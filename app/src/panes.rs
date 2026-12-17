@@ -57,7 +57,7 @@ impl App {
         };
         let mut imagery_view: Option<(Extent, [f32; 2])> = None;
         let visible = self.imagery.visible_mask();
-        let use_rgb = self.use_rgb();
+        let color_by = self.color_by();
         let ref_mode = tool == Tool::Measure;
         let mut identify_request: Option<usize> = None;
         self.pane_heights[crate::view_slot(view)] = rect.height();
@@ -127,7 +127,7 @@ impl App {
                             visible,
                             exclude: self.exclude_flags as u32,
                             crop: self.crop_uniform(),
-                            use_rgb,
+                            color_by,
                             edl: self.edl_params(),
                         },
                     ));
@@ -653,7 +653,7 @@ impl App {
                             visible,
                             exclude: self.exclude_flags as u32,
                             crop: self.crop_uniform(),
-                            use_rgb,
+                            color_by,
                             edl: None,
                         },
                     ));
@@ -937,7 +937,7 @@ impl App {
                                     0
                                 },
                             crop: CropUniform::none(),
-                            use_rgb,
+                            color_by,
                             edl: None,
                         },
                     ));
