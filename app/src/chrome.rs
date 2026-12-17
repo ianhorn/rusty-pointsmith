@@ -681,10 +681,15 @@ impl App {
         use crate::shapes::Shape;
         self.shape_picker(ui);
         if self.shape.uses_brush_size() {
+            ui.separator();
+            ui.selectable_value(&mut self.brush_square, false, "Round")
+                .on_hover_text("Round brush and stamp (])");
+            ui.selectable_value(&mut self.brush_square, true, "Square")
+                .on_hover_text("Square brush and stamp, lined up with the screen ([)");
             ui.label("Size");
             if ui
                 .add(egui::Button::new("-").min_size(egui::vec2(24.0, 0.0)))
-                .on_hover_text("Smaller ([)")
+                .on_hover_text("Smaller (Shift+[)")
                 .clicked()
             {
                 self.brush_px = (self.brush_px - 4.0).max(2.0);
@@ -696,10 +701,10 @@ impl App {
                     .max_decimals(0)
                     .suffix(" px"),
             )
-            .on_hover_text("Radius on the screen. Click to type a size.");
+            .on_hover_text("From the center to the edge, on the screen. Click to type a size.");
             if ui
                 .add(egui::Button::new("+").min_size(egui::vec2(24.0, 0.0)))
-                .on_hover_text("Larger (])")
+                .on_hover_text("Larger (Shift+])")
                 .clicked()
             {
                 self.brush_px = (self.brush_px + 4.0).min(300.0);
@@ -1096,7 +1101,7 @@ impl App {
             (View::Scene | View::Plan | View::Profile, Tool::Classify)
                 if self.shape != crate::shapes::Shape::Outline && self.shape.uses_brush_size() =>
             {
-                "Brush or stamp: paint or click over the points   [ and ]: size   Shift or Space + drag: pan   Alt + drag: orbit (3D)   Esc: clear"
+                "Brush or stamp: paint or click over the points   [ ]: square, round   Shift+[ ]: size   Shift or Space + drag: pan   Alt + drag: orbit (3D)   Esc: clear"
             }
             (View::Scene | View::Plan | View::Profile, Tool::Classify)
                 if self.shape != crate::shapes::Shape::Outline =>
@@ -1733,8 +1738,9 @@ impl App {
             section(ui, "Classify shapes (3D and Plan)", &[
                 ("Rectangle / Circle", "Drag: corner to corner, or center to edge; then Apply"),
                 ("Brush", "Paint over the points; strokes add up until applied"),
-                ("Stamp", "Click: everything inside a circle of the brush size"),
-                ("[  and  ]", "Smaller / larger brush and stamp"),
+                ("Stamp", "Click: everything inside a circle or square of the brush size"),
+                ("[  and  ]", "Square / round brush and stamp"),
+                ("Shift+[  and  Shift+]", "Smaller / larger brush and stamp"),
                 ("Shift or Space + drag", "Pan while a shape tool is active (Plan and 3D)"),
                 ("Alt + drag", "Orbit the 3D view while a shape tool is active"),
                 ("Apply on release", "Brush and stamp change the points as soon as you let go"),

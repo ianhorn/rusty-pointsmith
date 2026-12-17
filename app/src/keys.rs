@@ -65,7 +65,7 @@ const COMMANDS: [(Command, &str, &str, Key); 17] = [
 ];
 
 /// Keys that already do something else, so no command may take them.
-const RESERVED: [Key; 13] = [
+const RESERVED: [Key; 15] = [
     Key::Escape,
     Key::Enter,
     Key::Backspace,
@@ -78,8 +78,10 @@ const RESERVED: [Key; 13] = [
     Key::ArrowDown,
     Key::ArrowLeft,
     Key::ArrowRight,
-    // With `]`, sizes the brush and stamp.
+    // With `]` and Shift, the shape and size of the brush and stamp.
     Key::OpenBracket,
+    Key::OpenCurlyBracket,
+    Key::CloseCurlyBracket,
 ];
 
 pub fn is_reserved(key: Key) -> bool {

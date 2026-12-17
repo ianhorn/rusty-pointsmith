@@ -45,10 +45,10 @@ impl Shape {
             Shape::Rectangle => "Drag a rectangle",
             Shape::Circle => "Drag from the center out to the edge",
             Shape::Brush => {
-                "Paint over the points; the size is in screen pixels ([ and ] change it)"
+                "Paint over the points, with a round or square brush ([ square, ] round, Shift changes the size)"
             }
             Shape::Stamp => {
-                "Click to select everything inside a circle of the brush size ([ and ] change it)"
+                "Click to select everything inside a circle or square ([ square, ] round, Shift changes the size)"
             }
         }
     }
@@ -84,7 +84,16 @@ enum Region {
 const CELL: f32 = 2.0;
 
 impl Region {
-    fn brush(path: &[Pos2], r: f32, pane: Rect) -> Region {
+    /// What a stamp at `c` covers.
+    fn stamp(c: Pos2, r: f32, square: bool) -> Region {
+        if square {
+            Region::Rect(Rect::from_center_size(c, egui::Vec2::splat(2.0 * r)))
+        } else {
+            Region::Circle { c, r }
+        }
+    }
+
+    fn brush(path: &[Pos2], r: f32, square: bool, pane: Rect) -> Region {
         let cols = (pane.width() / CELL).ceil() as usize + 1;
         let rows = (pane.height() / CELL).ceil() as usize + 1;
         let mut mask = vec![false; cols * rows];
@@ -103,7 +112,12 @@ impl Region {
                         pane.min.x + (gx as f32 + 0.5) * CELL,
                         pane.min.y + (gy as f32 + 0.5) * CELL,
                     );
-                    if p.distance(c) <= r {
+                    let inside = if square {
+                        (p.x - c.x).abs().max((p.y - c.y).abs()) <= r
+                    } else {
+                        p.distance(c) <= r
+                    };
+                    if inside {
                         mask[gy * cols + gx] = true;
                     }
                 }
@@ -128,6 +142,29 @@ impl Region {
             rows,
             bounds: bounds.expand(r),
         }
+    }
+
+    /// A brush stroke's mask as one shape, each run of cells a rectangle, so that a
+    /// see-through color stays even where the stroke crosses itself.
+    fn paint(&self, color: Color32) -> egui::Shape {
+        let mut mesh = egui::Mesh::default();
+        if let Region::Path {
+            mask, origin, cols, ..
+        } = self
+        {
+            for (gy, row) in mask.chunks(*cols).enumerate() {
+                let mut gx = 0;
+                for run in row.chunk_by(|a, b| a == b) {
+                    if run[0] {
+                        let min = *origin + egui::vec2(gx as f32, gy as f32) * CELL;
+                        let size = egui::vec2(run.len() as f32, 1.0) * CELL;
+                        mesh.add_colored_rect(Rect::from_min_size(min, size), color);
+                    }
+                    gx += run.len();
+                }
+            }
+        }
+        egui::Shape::mesh(mesh)
     }
 
     fn bounds(&self) -> Rect {
@@ -185,11 +222,35 @@ impl App {
                         c + egui::vec2(300.0, 150.0),
                     ],
                     self.brush_px,
+                    self.brush_square,
                     rect,
                 ),
                 _ => Region::Circle { c, r: 200.0 },
             };
             self.select_region(view, rect, &region, false);
+        }
+        // Before the check for Shift as the pan key: Shift with a bracket changes the size.
+        if !ui.ctx().egui_wants_keyboard_input() && self.shape.uses_brush_size() {
+            // Depending on the keyboard, Shift+[ arrives as `{` or as `[` with Shift.
+            let (open, close, curly_open, curly_close, shift) = ui.input(|i| {
+                (
+                    i.key_pressed(egui::Key::OpenBracket),
+                    i.key_pressed(egui::Key::CloseBracket),
+                    i.key_pressed(egui::Key::OpenCurlyBracket),
+                    i.key_pressed(egui::Key::CloseCurlyBracket),
+                    i.modifiers.shift,
+                )
+            });
+            if curly_open || (open && shift) {
+                self.brush_px = (self.brush_px - 4.0).max(2.0);
+            } else if open {
+                self.brush_square = true;
+            }
+            if curly_close || (close && shift) {
+                self.brush_px = (self.brush_px + 4.0).min(300.0);
+            } else if close {
+                self.brush_square = false;
+            }
         }
         if self.shape == Shape::Outline
             || pan_modifier(ui)
@@ -197,20 +258,6 @@ impl App {
             || self.cloud.is_none()
         {
             return;
-        }
-        if !ui.ctx().egui_wants_keyboard_input() && self.shape.uses_brush_size() {
-            let (smaller, larger) = ui.input(|i| {
-                (
-                    i.key_pressed(egui::Key::OpenBracket),
-                    i.key_pressed(egui::Key::CloseBracket),
-                )
-            });
-            if smaller {
-                self.brush_px = (self.brush_px - 4.0).max(2.0);
-            }
-            if larger {
-                self.brush_px = (self.brush_px + 4.0).min(300.0);
-            }
         }
         let primary = egui::PointerButton::Primary;
         let pos = response.interact_pointer_pos();
@@ -257,7 +304,7 @@ impl App {
                 if response.drag_stopped_by(primary) {
                     let path = std::mem::take(&mut self.brush_path);
                     if !path.is_empty() {
-                        let region = Region::brush(&path, self.brush_px, rect);
+                        let region = Region::brush(&path, self.brush_px, self.brush_square, rect);
                         // Strokes add up until applied, unless each one applies by itself.
                         self.select_region(view, rect, &region, !self.auto_apply);
                         self.maybe_auto_apply(req);
@@ -271,10 +318,7 @@ impl App {
                     self.select_region(
                         view,
                         rect,
-                        &Region::Circle {
-                            c: p,
-                            r: self.brush_px,
-                        },
+                        &Region::stamp(p, self.brush_px, self.brush_square),
                         false,
                     );
                     self.maybe_auto_apply(req);
@@ -428,17 +472,32 @@ impl App {
             Shape::Brush | Shape::Stamp => {
                 if self.shape == Shape::Brush && self.brush_path.len() > 1 {
                     let paint = Color32::from_rgba_unmultiplied(90, 230, 130, 70);
-                    painter.add(egui::Shape::line(
-                        self.brush_path.clone(),
-                        Stroke::new(2.0 * self.brush_px, paint),
-                    ));
+                    if self.brush_square {
+                        let region =
+                            Region::brush(&self.brush_path, self.brush_px, true, response.rect);
+                        painter.add(region.paint(paint));
+                    } else {
+                        painter.add(egui::Shape::line(
+                            self.brush_path.clone(),
+                            Stroke::new(2.0 * self.brush_px, paint),
+                        ));
+                    }
                 }
                 let cursor = response
                     .ctx
                     .input(|i| i.pointer.latest_pos())
                     .filter(|p| response.rect.contains(*p));
                 if let Some(c) = cursor {
-                    painter.circle_stroke(c, self.brush_px, stroke);
+                    if self.brush_square {
+                        painter.rect_stroke(
+                            Rect::from_center_size(c, egui::Vec2::splat(2.0 * self.brush_px)),
+                            0.0,
+                            stroke,
+                            egui::StrokeKind::Middle,
+                        );
+                    } else {
+                        painter.circle_stroke(c, self.brush_px, stroke);
+                    }
                     painter.circle_filled(c, 2.0, green);
                 }
             }
@@ -676,6 +735,29 @@ impl App {
         if let Some((k, z, _)) = nearest {
             self.crop_grab = Some(k);
             self.crop_grab_z = z;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use eframe::egui::{pos2, vec2};
+
+    #[test]
+    fn a_square_stamp_and_brush_reach_into_the_corners() {
+        let pane = Rect::from_min_size(Pos2::ZERO, vec2(200.0, 200.0));
+        let c = pos2(100.0, 100.0);
+        let corner = c + vec2(17.0, 17.0);
+        for square in [false, true] {
+            for region in [
+                Region::stamp(c, 20.0, square),
+                Region::brush(&[c], 20.0, square, pane),
+            ] {
+                assert!(region.contains(c));
+                assert_eq!(region.contains(corner), square);
+                assert!(!region.contains(c + vec2(30.0, 0.0)));
+            }
         }
     }
 }

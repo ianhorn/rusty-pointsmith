@@ -239,6 +239,8 @@ struct App {
     shape: shapes::Shape,
     /// Radius of the brush, stamp and circle cursor, in screen pixels.
     brush_px: f32,
+    /// The brush and stamp are square rather than round.
+    brush_square: bool,
     /// Brush and stamp apply as soon as the mouse is released.
     auto_apply: bool,
     shape_drag: Option<(egui::Pos2, egui::Pos2)>,
@@ -410,6 +412,7 @@ impl App {
             update: Default::default(),
             shape: shapes::Shape::Outline,
             brush_px: 24.0,
+            brush_square: false,
             auto_apply: true,
             shape_drag: None,
             brush_path: Vec::new(),
