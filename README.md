@@ -26,7 +26,7 @@ natively on Windows, macOS and Linux and handles tiles of tens of millions of po
 - **Sections.** Draw a cut in 3D or Plan, set its width, rotate it 90°, slide it, or drag it into place.
 - **Reference lines.** Measure in the profile, with snapping to points.
 - **Identify.** Click a point to see all of its attributes.
-- **Point display.** Press R to color points by the RGB stored in the file instead of by class, W to color them by intensity,
+- **Point display.** Press R to color points by the RGB stored in the file instead of by class, W to color them by intensity (add Shift for the profile, which has its own colors),
   and E for eye-dome lighting, a depth shading that makes shapes stand out in the 3D view. Both are
   also buttons on the left.
 - **Oblique viewer.** Press O to open a web viewer of oblique photos at the spot under the mouse,
