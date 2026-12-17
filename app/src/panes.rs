@@ -57,7 +57,7 @@ impl App {
         };
         let mut imagery_view: Option<(Extent, [f32; 2])> = None;
         let visible = self.imagery.visible_mask();
-        let color_by = self.color_by();
+        let color_by = self.color_by(view);
         let ref_mode = tool == Tool::Measure;
         let mut identify_request: Option<usize> = None;
         self.pane_heights[crate::view_slot(view)] = rect.height();

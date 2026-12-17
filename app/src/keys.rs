@@ -132,7 +132,7 @@ impl Keymap {
             (Oblique, Key::O),
             (Settings, Key::H),
             (Rgb, Key::U),
-            (Intensity, Key::Slash),
+            (Intensity, Key::Num7),
             (EyeDome, Key::P),
         ] {
             map.keys[Self::index(command)] = key;

@@ -297,6 +297,8 @@ struct App {
     color_rgb: bool,
     /// Color by return intensity. At most one of this and `color_rgb` is on.
     color_intensity: bool,
+    /// What the profile's points are colored by, separately from Plan and 3D.
+    profile_color: ColorBy,
     /// The intensities drawn as black and as white.
     intensity_range: (u16, u16),
     /// Eye-dome lighting in the 3D view, and how strong it is.
@@ -474,6 +476,7 @@ impl App {
             point_size: 3.0,
             color_rgb: false,
             color_intensity: false,
+            profile_color: ColorBy::Class,
             intensity_range: (0, u16::MAX),
             edl: false,
             edl_strength: 0.5,
@@ -1130,11 +1133,17 @@ impl App {
     }
 
     /// Draw points in the file's own colors: wanted, and the file has them.
-    /// What the points are colored by: the chosen mode, if the file has it.
-    pub(crate) fn color_by(&self) -> ColorBy {
+    /// What the points in `view` are colored by: the mode chosen for it, if the file has it.
+    pub(crate) fn color_by(&self, view: View) -> ColorBy {
+        let chosen = match view {
+            View::Profile => self.profile_color,
+            _ if self.color_rgb => ColorBy::Rgb,
+            _ if self.color_intensity => ColorBy::Intensity,
+            _ => ColorBy::Class,
+        };
         match &self.cloud {
-            Some(c) if self.color_rgb && c.has_rgb() => ColorBy::Rgb,
-            Some(c) if self.color_intensity && c.has_intensity() => ColorBy::Intensity,
+            Some(c) if chosen == ColorBy::Rgb && c.has_rgb() => ColorBy::Rgb,
+            Some(c) if chosen == ColorBy::Intensity && c.has_intensity() => ColorBy::Intensity,
             _ => ColorBy::Class,
         }
     }

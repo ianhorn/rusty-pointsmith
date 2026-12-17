@@ -262,11 +262,19 @@ impl App {
         if hit(ui, Command::Points) {
             self.points_open = !self.points_open;
         }
-        if hit(ui, Command::Rgb) {
-            self.toggle_rgb();
-        }
-        if hit(ui, Command::Intensity) {
-            self.toggle_intensity();
+        for (command, mode) in [
+            (Command::Rgb, ColorBy::Rgb),
+            (Command::Intensity, ColorBy::Intensity),
+        ] {
+            if hit(ui, command) {
+                let shift = ui.input(|i| i.modifiers.shift);
+                self.toggle_color(mode, shift);
+                if !shift && self.layout == Layout::Single && self.view == View::Profile {
+                    let key = self.keymap.label(command);
+                    self.status =
+                        format!("{key} colors Plan and 3D; Shift+{key} colors the profile");
+                }
+            }
         }
         if hit(ui, Command::EyeDome) {
             self.edl = !self.edl;
@@ -280,27 +288,32 @@ impl App {
         }
     }
 
-    /// Color by the file's RGB or by class.
-    fn toggle_rgb(&mut self) {
-        match &self.cloud {
-            Some(c) if c.has_rgb() => {
-                self.color_rgb = self.color_by() != ColorBy::Rgb;
-                self.color_intensity = false;
+    /// Color by `mode`, or by class if it is already on. The profile has its own choice;
+    /// Plan and 3D share one.
+    fn toggle_color(&mut self, mode: ColorBy, profile: bool) {
+        let Some(cloud) = &self.cloud else { return };
+        let missing = match mode {
+            ColorBy::Rgb if !cloud.has_rgb() => Some("This file has no RGB colors"),
+            ColorBy::Intensity if !cloud.has_intensity() => {
+                Some("This file has no intensity values")
             }
-            Some(_) => self.status = "This file has no RGB colors".into(),
-            None => {}
+            _ => None,
+        };
+        if let Some(why) = missing {
+            self.status = why.into();
+            return;
         }
-    }
-
-    /// Color by the return intensity or by class.
-    fn toggle_intensity(&mut self) {
-        match &self.cloud {
-            Some(c) if c.has_intensity() => {
-                self.color_intensity = self.color_by() != ColorBy::Intensity;
-                self.color_rgb = false;
-            }
-            Some(_) => self.status = "This file has no intensity values".into(),
-            None => {}
+        let view = if profile { View::Profile } else { View::Scene };
+        let next = if self.color_by(view) == mode {
+            ColorBy::Class
+        } else {
+            mode
+        };
+        if profile {
+            self.profile_color = next;
+        } else {
+            self.color_rgb = next == ColorBy::Rgb;
+            self.color_intensity = next == ColorBy::Intensity;
         }
     }
 
@@ -1030,18 +1043,18 @@ impl App {
                         ui.add_sized(
                             [88.0, 32.0],
                             egui::Button::new(format!("RGB  {}", self.keymap.label(Command::Rgb)))
-                                .selected(self.color_by() == ColorBy::Rgb),
+                                .selected(self.color_by(self.view) == ColorBy::Rgb),
                         )
                     })
                     .inner
                     .on_hover_text(format!(
-                        "Color points with the RGB stored in the file, instead of by class ({})",
+                        "Color points with the RGB stored in the file, instead of by class.\n{0} for Plan and 3D, Shift+{0} for the profile",
                         self.keymap.label(Command::Rgb)
                     ))
                     .on_disabled_hover_text("Open a file with RGB colors")
                     .clicked()
                 {
-                    self.toggle_rgb();
+                    self.toggle_color(ColorBy::Rgb, self.view == View::Profile);
                 }
                 let has_intensity = self.cloud.as_ref().is_some_and(|c| c.has_intensity());
                 if ui
@@ -1052,18 +1065,18 @@ impl App {
                                 "Intensity  {}",
                                 self.keymap.label(Command::Intensity)
                             ))
-                            .selected(self.color_by() == ColorBy::Intensity),
+                            .selected(self.color_by(self.view) == ColorBy::Intensity),
                         )
                     })
                     .inner
                     .on_hover_text(format!(
-                        "Color points by the strength of the laser return, dark to light, instead of by class ({})",
+                        "Color points by the strength of the laser return, dark to light, instead of by class.\n{0} for Plan and 3D, Shift+{0} for the profile",
                         self.keymap.label(Command::Intensity)
                     ))
                     .on_disabled_hover_text("Open a file with intensity values")
                     .clicked()
                 {
-                    self.toggle_intensity();
+                    self.toggle_color(ColorBy::Intensity, self.view == View::Profile);
                 }
                 if ui
                     .add_sized(
@@ -1733,8 +1746,8 @@ impl App {
                 (key(Oblique), "Open the oblique viewer at the spot under the mouse (enter your own link in the View menu first)"),
                 (key(Points), "Points panel: turn classes on and off"),
                 (key(Imagery), "Imagery panel"),
-                (key(Rgb), "Color points by the file's RGB, or by class"),
-                (key(Intensity), "Color points by intensity, or by class"),
+                (key(Rgb), "RGB or class colors in Plan and 3D (with Shift: in the profile)"),
+                (key(Intensity), "Intensity or class colors in Plan and 3D (with Shift: in the profile)"),
                 (key(EyeDome), "Eye-dome lighting in the 3D view (strength in Settings)"),
                 (&settings, "Settings, including changing the shortcuts above"),
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
