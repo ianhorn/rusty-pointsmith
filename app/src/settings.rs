@@ -81,6 +81,7 @@ pub struct Settings {
     to_class: u8,
     split: bool,
     split_ratio: f32,
+    profile_left: bool,
     oblique_url: String,
     /// Set once the link is the user's own choice, so it is never replaced again.
     oblique_url_chosen: bool,
@@ -110,6 +111,7 @@ impl Default for Settings {
             to_class: 6,
             split: false,
             split_ratio: 0.5,
+            profile_left: false,
             oblique_url: crate::oblique::DEFAULT_URL.to_string(),
             oblique_url_chosen: false,
             check_updates: true,
@@ -153,6 +155,7 @@ impl Settings {
             to_class: app.to,
             split: app.layout == Layout::Split,
             split_ratio: app.split_ratio,
+            profile_left: app.profile_left,
             oblique_url: app.oblique_url.clone(),
             oblique_url_chosen: true,
             check_updates: app.check_updates,
@@ -221,6 +224,7 @@ impl Settings {
             Layout::Single
         };
         app.split_ratio = self.split_ratio.clamp(0.2, 0.8);
+        app.profile_left = self.profile_left;
         app.check_updates = self.check_updates;
         app.color_rgb = self.color_rgb;
         app.color_intensity = self.color_intensity && !self.color_rgb;
