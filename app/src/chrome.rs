@@ -1227,6 +1227,109 @@ impl App {
         }
     }
 
+    /// A house icon in the top right corner of a pane; zooms that view to all its points.
+    pub fn home_icon(&mut self, ui: &mut egui::Ui, pane: egui::Rect, view: View) {
+        let has_points = match view {
+            View::Profile => self.profile.is_some(),
+            _ => self.cloud.is_some(),
+        };
+        if !has_points {
+            return;
+        }
+        let rect = egui::Rect::from_min_size(
+            pane.right_top() + egui::vec2(-44.0, 10.0),
+            egui::vec2(34.0, 34.0),
+        );
+        let resp = ui
+            .interact(
+                rect,
+                ui.scope_id().with(("home_icon", crate::view_slot(view))),
+                egui::Sense::click(),
+            )
+            .on_hover_text("Zoom to all");
+        if resp.clicked() {
+            self.zoom_to_all(view);
+        }
+        let fill = if resp.hovered() {
+            Color32::from_gray(70)
+        } else {
+            Color32::from_rgba_unmultiplied(40, 40, 46, 220)
+        };
+        let p = ui.painter();
+        p.rect_filled(rect, 6.0, fill);
+        p.rect_stroke(
+            rect,
+            6.0,
+            egui::Stroke::new(1.0, Color32::from_gray(90)),
+            egui::StrokeKind::Inside,
+        );
+        let c = rect.center();
+        let ink = egui::Stroke::new(1.8, Color32::from_gray(225));
+        let at = |x: f32, y: f32| c + egui::vec2(x, y);
+        // Roof, walls, door.
+        p.add(egui::Shape::line(
+            vec![at(-11.0, -0.5), at(0.0, -10.5), at(11.0, -0.5)],
+            ink,
+        ));
+        p.add(egui::Shape::line(
+            vec![at(-7.5, -2.5), at(-7.5, 10.0), at(7.5, 10.0), at(7.5, -2.5)],
+            ink,
+        ));
+        p.add(egui::Shape::line(
+            vec![at(-2.5, 10.0), at(-2.5, 3.0), at(2.5, 3.0), at(2.5, 10.0)],
+            ink,
+        ));
+    }
+
+    /// Fit everything visible into `view`. The 3D view keeps its viewing angle.
+    fn zoom_to_all(&mut self, view: View) {
+        let Some(cloud) = &self.cloud else { return };
+        let mut min = [f32::MAX; 3];
+        let mut max = [f32::MIN; 3];
+        let mut take = |p: [f32; 3]| {
+            for k in 0..3 {
+                min[k] = min[k].min(p[k]);
+                max[k] = max[k].max(p[k]);
+            }
+        };
+        match view {
+            View::Profile => {
+                let Some(profile) = &self.profile else { return };
+                for (k, &i) in profile.data.indices.iter().enumerate() {
+                    let i = i as usize;
+                    // The profile shows hidden classes, but not filtered or cropped points.
+                    if cloud.flags[i] & self.exclude_flags == 0
+                        && !self.outside_crop(cloud.positions[i])
+                    {
+                        take([profile.data.s[k], profile.data.z[k], 0.0]);
+                    }
+                }
+            }
+            _ => {
+                for (i, p) in cloud.positions.iter().enumerate() {
+                    if !self.point_hidden(i) {
+                        take(*p);
+                    }
+                }
+            }
+        }
+        if min[0] > max[0] {
+            self.status = "No points are visible to zoom to".into();
+            return;
+        }
+        match view {
+            View::Scene => self.camera.request_frame(min, max),
+            View::Plan => self
+                .plan_cam
+                .request_fit([min[0], min[1]], [max[0], max[1]]),
+            View::Profile => {
+                if let Some(profile) = &mut self.profile {
+                    profile.cam.request_fit([min[0], min[1]], [max[0], max[1]]);
+                }
+            }
+        }
+    }
+
     /// Quick on/off switches for what is drawn (key Y).
     pub fn layers_window(&mut self, ctx: &egui::Context) {
         if !self.layers_open {
@@ -1594,6 +1697,9 @@ impl App {
                 ("Ctrl+S or Ctrl+Enter", "Save"),
                 ("Shift or Space + drag", "Pan (any tool)"),
                 ("Pinch, or Ctrl + scroll", "Zoom"),
+            ]);
+            section(ui, "Any view", &[
+                ("Home icon, top right", "Zoom to all the visible points"),
             ]);
             section(ui, "3D view", &[
                 ("Drag", "Orbit (Navigate tool)"),

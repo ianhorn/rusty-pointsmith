@@ -1420,6 +1420,7 @@ impl eframe::App for App {
                     if view != View::Profile {
                         self.layers_icon(ui, full);
                     }
+                    self.home_icon(ui, full, view);
                 }
                 Layout::Split => {
                     const HEADER: f32 = 26.0;
@@ -1461,6 +1462,7 @@ impl eframe::App for App {
                         if view != View::Profile {
                             self.layers_icon(ui, body);
                         }
+                        self.home_icon(ui, body, view);
                         if let Some(v) = drawn {
                             imagery_view = Some(v);
                         }
