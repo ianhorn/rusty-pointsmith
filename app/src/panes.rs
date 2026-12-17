@@ -14,6 +14,9 @@ use crate::{
 };
 use pointsmith_imagery::Extent;
 
+/// How close, in screen points, the cursor must be to a line vertex to grab it.
+const VERTEX_REACH: f32 = 9.0;
+
 impl App {
     /// Draw `view` in `rect` and handle its input. Returns the plan view's extent
     /// (absolute coordinates) and pixel size when `view` is the plan, for imagery.
@@ -155,8 +158,15 @@ impl App {
                     && !pan_modifier(ui)
                     && response.clicked_by(egui::PointerButton::Primary)
                     && let Some(p) = response.interact_pointer_pos()
-                    && let Some(pt) = self.pick(p, rect)
                 {
+                    // Off the points, the corner goes at the height of the one before it.
+                    let z = self
+                        .cls_draft
+                        .last()
+                        .map_or(self.camera.target[2], |c| c[2]);
+                    let pt = self
+                        .pick(p, rect)
+                        .unwrap_or_else(|| self.camera.unproject(p, rect, z));
                     self.add_cls_corner(pt, 0.01);
                 }
                 if tool == Tool::Classify
@@ -238,24 +248,21 @@ impl App {
                     painter.circle_filled(start, 4.0, Color32::WHITE);
                     if response.drag_stopped() {
                         self.drag3d = None;
-                        let b3 = self.pick(now, rect);
-                        match (a3, b3) {
-                            _ if (now - start).length() < 12.0 => {}
-                            (Some(a), Some(b)) => {
-                                self.section_line = Some(([a[0], a[1]], [b[0], b[1]]));
-                                self.line_z = [a[2], b[2]];
-                                if self.width_mode == WidthMode::Click {
-                                    self.awaiting_width = true;
-                                    self.status =
-                                            "Move the cursor to set the width, click to confirm (Esc cancels)"
-                                                .into();
-                                } else {
-                                    req.action = Some(Action::MakeProfile);
-                                }
-                            }
-                            _ => {
+                        if (now - start).length() >= 12.0 {
+                            // An end off the points goes at the height of the other end.
+                            let b3 = self.pick(now, rect);
+                            let z = a3.or(b3).map_or(self.camera.target[2], |p| p[2]);
+                            let a = a3.unwrap_or_else(|| self.camera.unproject(start, rect, z));
+                            let b = b3.unwrap_or_else(|| self.camera.unproject(now, rect, a[2]));
+                            self.section_line = Some(([a[0], a[1]], [b[0], b[1]]));
+                            self.line_z = [a[2], b[2]];
+                            if self.width_mode == WidthMode::Click {
+                                self.awaiting_width = true;
                                 self.status =
-                                    "Start and end of the line must be on points; try again".into();
+                                    "Move the cursor to set the width, click to confirm (Esc cancels)"
+                                        .into();
+                            } else {
+                                req.action = Some(Action::MakeProfile);
                             }
                         }
                     }
@@ -823,7 +830,46 @@ impl App {
                     let can_click = (tool == Tool::Classify
                         && self.shape == crate::shapes::Shape::Outline)
                         || ref_mode;
+                    // A vertex of the classify line can be dragged to move it.
+                    let line_tool = can_click && !ref_mode;
+                    let vertex_at = |p: &crate::ProfileState, pos: egui::Pos2| {
+                        p.poly
+                            .points()
+                            .iter()
+                            .map(|&w| p.cam.world_to_screen(w, rect).distance(pos))
+                            .enumerate()
+                            .filter(|&(_, d)| d <= VERTEX_REACH)
+                            .min_by(|a, b| a.1.total_cmp(&b.1))
+                            .map(|(i, _)| i)
+                    };
+                    if !line_tool || !response.dragged_by(egui::PointerButton::Primary) {
+                        p.poly_drag = None;
+                    }
+                    if line_tool
+                        && !pan_modifier(ui)
+                        && response.drag_started_by(egui::PointerButton::Primary)
+                        && let Some(pos) = ui.input(|i| i.pointer.press_origin())
+                    {
+                        p.poly_drag = vertex_at(p, pos);
+                    }
+                    let on_vertex = line_tool
+                        && response
+                            .hover_pos()
+                            .is_some_and(|pos| vertex_at(p, pos).is_some());
+                    if let (Some(i), Some(pos)) = (p.poly_drag, response.interact_pointer_pos()) {
+                        let mut w = p.cam.screen_to_world(pos, rect);
+                        if ui.input(|i| i.modifiers.alt)
+                            && let Some(s) = snap_to_points(&p.data, w, snap_radius)
+                        {
+                            w = s;
+                        }
+                        p.poly.move_to(i, w);
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    } else if on_vertex {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                    }
                     if can_click
+                        && !on_vertex
                         && response.clicked_by(egui::PointerButton::Primary)
                         && !pan_modifier(ui)
                         && let Some(pos) = response.interact_pointer_pos()
@@ -840,8 +886,7 @@ impl App {
                             }
                             p.refs.last_mut().unwrap().push(w);
                         } else {
-                            let i = p.poly.partition_point(|v| v[0] < w[0]);
-                            p.poly.insert(i, w);
+                            p.poly.add(w);
                         }
                     }
                     // Keys only act on the lines while a drawing tool is active and no text box has focus.
@@ -871,7 +916,7 @@ impl App {
                                     }
                                 }
                             } else {
-                                p.poly.pop();
+                                p.poly.remove_last();
                             }
                         }
                     }
@@ -898,6 +943,7 @@ impl App {
                     ));
                     let pts: Vec<egui::Pos2> = p
                         .poly
+                        .points()
                         .iter()
                         .map(|&w| p.cam.world_to_screen(w, rect))
                         .collect();

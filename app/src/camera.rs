@@ -193,6 +193,21 @@ impl OrbitCamera {
         Some(std::array::from_fn(|i| eye[i] + ray[i] * k))
     }
 
+    /// A world point under screen position `pos`, for clicks that hit no points: on the
+    /// plane `z = plane_z`, or where that is out of sight (above the horizon), on the
+    /// plane through the target that faces the camera.
+    pub fn unproject(&self, pos: egui::Pos2, rect: egui::Rect, plane_z: f32) -> [f32; 3] {
+        if let Some(p) = self.unproject_to_plane(pos, rect, plane_z) {
+            return p;
+        }
+        let aspect = rect.width() / rect.height().max(1.0);
+        let nx = (pos.x - rect.center().x) / (rect.width() * 0.5);
+        let ny = -(pos.y - rect.center().y) / (rect.height() * 0.5);
+        let (right, up) = self.right_up();
+        let t = (45f32.to_radians() * 0.5).tan() * self.distance;
+        std::array::from_fn(|i| self.target[i] + right[i] * nx * t * aspect + up[i] * ny * t)
+    }
+
     fn eye_dir(&self) -> [f32; 3] {
         [
             self.pitch.cos() * self.yaw.sin(),
@@ -382,5 +397,33 @@ impl OrthoCamera {
         }
         m[3][3] = 1.0;
         m
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clicks_off_the_points_land_under_the_cursor() {
+        let rect = egui::Rect::from_min_size(egui::pos2(10.0, 20.0), egui::vec2(800.0, 500.0));
+        // Looking down at the ground, and nearly level so the top of the view is sky.
+        for pitch in [0.7, 0.05] {
+            let cam = OrbitCamera {
+                pitch,
+                ..Default::default()
+            };
+            for pos in [
+                rect.center(),
+                egui::pos2(60.0, 40.0),
+                egui::pos2(770.0, 500.0),
+            ] {
+                let on_screen = cam.project(cam.unproject(pos, rect, 0.0), rect).unwrap();
+                assert!(
+                    on_screen.distance(pos) < 0.5,
+                    "{pos:?} came back as {on_screen:?}"
+                );
+            }
+        }
     }
 }
