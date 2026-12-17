@@ -27,7 +27,7 @@ impl App {
             return;
         }
         if let Some(last) = self.cls_draft.last()
-            && (last[0] - p[0]).hypot(last[1] - p[1]) < min_dist
+            && (0..3).map(|i| (last[i] - p[i]).powi(2)).sum::<f32>().sqrt() < min_dist
         {
             return;
         }

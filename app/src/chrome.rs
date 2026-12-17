@@ -1121,7 +1121,7 @@ impl App {
             }
             (View::Profile, Tool::Navigate) => "Drag: pan   Pinch or scroll: zoom",
             (View::Profile, Tool::Classify) => {
-                "Click: add a line vertex   Backspace: remove the last   Delete: start over   Enter: apply   Ctrl+Z: undo"
+                "Click: add a vertex   Drag a vertex: move it   Backspace: remove the last   Delete: start over   Enter: apply   Ctrl+Z: undo"
             }
             (View::Profile, Tool::Measure) => {
                 "Click: place a vertex   Alt: toggle snap   Esc: end the line   Backspace: remove the last   Delete: clear all"
@@ -1619,7 +1619,7 @@ impl App {
             ]);
             section(ui, "Classify (3D and Plan)", &[
                 ("Drag (Plan)", "Draw a rectangle around the points to change"),
-                ("Click", "Place a corner of an outline (in 3D, on the points)"),
+                ("Click", "Place a corner of an outline, on the points or in empty space"),
                 ("Enter / double-click", "Close the outline and select the points under it"),
                 ("Enter", "Then apply the class change to the selection"),
                 ("Esc", "Cancel the outline, then clear the selection"),
@@ -1634,8 +1634,9 @@ impl App {
                 ("Apply on release", "Brush and stamp change the points as soon as you let go"),
             ]);
             section(ui, "Profile: Classify", &[
-                ("Click", "Add a vertex to the classify line"),
-                ("Backspace", "Remove the last vertex"),
+                ("Click", "Add a vertex to the classify line, which runs left to right"),
+                ("Drag a vertex", "Move it"),
+                ("Backspace", "Remove the vertex you clicked last"),
                 ("Delete", "Clear the whole classify line"),
                 ("Enter", "Apply the class change"),
             ]);

@@ -10,6 +10,7 @@ mod keys;
 mod oblique;
 mod open_file;
 mod panes;
+mod profile_line;
 mod readout;
 mod renderer;
 mod selection;
@@ -156,8 +157,10 @@ struct ProfileState {
     key: ([f32; 2], [f32; 2], f32),
     data: ProfileData,
     cam: OrthoCamera,
-    /// Classification line as `[distance, elevation]`, kept sorted by distance.
-    poly: Vec<[f32; 2]>,
+    /// The classification line.
+    poly: profile_line::ProfileLine,
+    /// The vertex of it being dragged.
+    poly_drag: Option<usize>,
     /// Reference (measuring) lines, in click order. They never classify anything.
     refs: Vec<Vec<[f32; 2]>>,
     /// The last reference line is still accepting vertices.
@@ -709,7 +712,8 @@ impl App {
         self.profile = Some(ProfileState {
             data,
             cam,
-            poly: Vec::new(),
+            poly: Default::default(),
+            poly_drag: None,
             refs: Vec::new(),
             ref_open: false,
             key: (a, b, self.half_width),
@@ -1114,11 +1118,11 @@ impl App {
         let (Some(cloud), Some(p)) = (&self.cloud, &self.profile) else {
             return Vec::new();
         };
-        if p.poly.len() < 2 {
+        if p.poly.points().len() < 2 {
             return Vec::new();
         }
         p.data
-            .matching(&p.poly, self.side, &cloud.classes, &self.from)
+            .matching(p.poly.points(), self.side, &cloud.classes, &self.from)
             .into_iter()
             .map(|k| p.data.indices[k])
             .filter(|&i| !self.point_hidden(i as usize))
