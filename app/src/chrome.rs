@@ -182,8 +182,10 @@ impl App {
         } else if !self.selection.is_empty() && self.view != View::Profile {
             self.clear_selection();
             self.status = "Selection cleared".into();
-        } else if self.view == View::Profile && self.profile.is_some() {
-            // Back to the view (and tool) the profile was opened from.
+        } else if self.profile.is_some()
+            && (self.view == View::Profile || self.layout == Layout::Split)
+        {
+            // Back to the view (and tool) the profile was opened from, full screen.
             req.action = Some(Action::CloseProfile);
         } else if self.crop.is_some() {
             self.crop = None;
@@ -540,15 +542,27 @@ impl App {
                 }
             });
         });
+    }
 
-        // The cut (rotate / width) applies to the open profile, whichever tool is active.
-        if self.view == View::Profile {
-            let azimuth = self.section_azimuth();
-            egui::Panel::top("cut_bar").show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(RichText::new("Cut").strong());
-                    ui.separator();
-                    if let Some(mut az) = azimuth {
+    /// Direction, width and Close for the open cut, as a strip along the top of the profile
+    /// view. Returns what is left of `rect` for the profile itself.
+    pub(crate) fn cut_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        rect: egui::Rect,
+        req: &mut Requests,
+    ) -> egui::Rect {
+        let Some(mut az) = self.section_azimuth().filter(|_| self.profile.is_some()) else {
+            return rect;
+        };
+        let builder = egui::UiBuilder::new().max_rect(rect);
+        let bar = ui.scope_builder(builder, |ui| {
+            egui::Frame::new()
+                .fill(Color32::from_gray(28))
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
                         ui.label("Direction");
                         if ui
                             .add(egui::DragValue::new(&mut az).speed(0.5).suffix("\u{b0}"))
@@ -564,27 +578,26 @@ impl App {
                         {
                             req.action = Some(Action::SetAzimuth((az + 90.0).rem_euclid(360.0)));
                         }
-                    }
-                    ui.label("Half-width");
-                    if ui
-                        .add(egui::DragValue::new(&mut self.half_width).speed(0.1).range(0.1..=500.0))
-                        .on_hover_text("How far each side of the line is included")
-                        .changed()
-                    {
-                        req.action = Some(Action::RefreshProfile);
-                    }
-                    ui.weak("Up/Down arrows slide the cut sideways (Shift = bigger steps)");
-                    ui.separator();
-                    if ui
-                        .button("Close profile")
-                        .on_hover_text("Remove the profile and the cut line (Delete, in the Navigate or Identify tool)")
-                        .clicked()
-                    {
-                        req.action = Some(Action::CloseProfile);
-                    }
+                        ui.label("Half-width");
+                        if ui
+                            .add(egui::DragValue::new(&mut self.half_width).speed(0.1).range(0.1..=500.0))
+                            .on_hover_text("How far each side of the line is included.\nUp/Down arrows slide the cut sideways (Shift = bigger steps).")
+                            .changed()
+                        {
+                            req.action = Some(Action::RefreshProfile);
+                        }
+                        ui.separator();
+                        if ui
+                            .button("Close profile")
+                            .on_hover_text("Remove the profile and the cut line (Delete, in the Navigate or Identify tool)")
+                            .clicked()
+                        {
+                            req.action = Some(Action::CloseProfile);
+                        }
+                    });
                 });
-            });
-        }
+        });
+        egui::Rect::from_min_max(egui::pos2(rect.min.x, bar.response.rect.max.y), rect.max)
     }
 
     /// "from [classes] to [class]": the same pickers for every kind of classify.
@@ -1139,7 +1152,7 @@ impl App {
                 "Drag from the start to the end of the cut"
             }
             (View::Scene | View::Plan, Tool::Section) => {
-                "Drag the cut to move it, or an end to adjust it   Left/Right: rotate   Up/Down: slide   Drag elsewhere: redraw"
+                "Drag the cut to move it, an end to adjust it, a corner to widen it   Left/Right: rotate   Up/Down: slide   Drag elsewhere: redraw"
             }
             (_, Tool::Identify) => {
                 "Click a point: show its attributes   Drag: move the view   Esc: clear"
@@ -1750,7 +1763,7 @@ impl App {
                 (key(Intensity), "Intensity or class colors in Plan and 3D (with Shift: in the profile)"),
                 (key(EyeDome), "Eye-dome lighting in the 3D view (strength in Settings)"),
                 (&settings, "Settings, including changing the shortcuts above"),
-                ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
+                ("Esc", "Step back: cancel, clear the point, close the profile and split view, clear the area box"),
                 ("Delete", "Profile: clear the lines (Classify, Measure) or close it (Navigate, Identify)"),
                 ("F1 or ?", "This window"),
                 ("Drop a file", "Drag a .las, .laz or .vpc file onto the window to open it (asks first if there are unsaved edits)"),
@@ -1769,7 +1782,7 @@ impl App {
             ]);
             section(ui, "Section (3D and Plan)", &[
                 ("Drag", "Draw the cut line"),
-                ("Drag the cut", "Slide it by hand; drag an end to move just that end"),
+                ("Drag the cut", "Slide it by hand; drag an end to move just that end, or a corner to change the width"),
                 ("Click", "Confirm the width (when width is set by click)"),
                 ("Esc", "Cancel the width step"),
                 ("Left / Right", "Rotate the cut 1 degree (Shift: 5)"),

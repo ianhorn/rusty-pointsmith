@@ -138,6 +138,9 @@ enum GrabKind {
     /// One end: move only that end.
     Start,
     End,
+    /// One corner of the swath, numbered as in `App::section_quad`: changes the length
+    /// from that end, and the width.
+    Corner(usize),
 }
 
 /// A cut being moved by hand: what is held, and the last cursor position on the ground.
@@ -777,6 +780,7 @@ impl App {
         if self.view == View::Profile {
             self.view = self.map_view;
         }
+        self.layout = Layout::Single;
         self.status = "Profile closed".into();
     }
 
@@ -949,7 +953,32 @@ impl App {
             GrabKind::Move => (add(a), add(b), true),
             GrabKind::Start => (add(a), b, false),
             GrabKind::End => (a, add(b), false),
+            GrabKind::Corner(k) => {
+                let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+                if len < 1e-6 {
+                    return None;
+                }
+                // The cut keeps its direction: movement along it changes the length,
+                // movement across it the width, evenly on both sides.
+                let u = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+                let along = d[0] * u[0] + d[1] * u[1];
+                let across = d[1] * u[0] - d[0] * u[1];
+                let side = if k < 2 { 1.0 } else { -1.0 };
+                self.half_width = (self.half_width + side * across).clamp(0.1, 500.0);
+                let at_b = k == 1 || k == 2;
+                let grow = if at_b { along } else { -along }.max(0.1 - len);
+                if at_b {
+                    (a, [b[0] + u[0] * grow, b[1] + u[1] * grow], true)
+                } else {
+                    (
+                        [a[0] - u[0] * grow, a[1] - u[1] * grow],
+                        b,
+                        grow.abs() < 1e-6,
+                    )
+                }
+            }
         };
+
         self.section_line = Some((na, nb));
         Some(keep)
     }
@@ -1463,6 +1492,11 @@ impl eframe::App for App {
             match self.layout {
                 Layout::Single => {
                     let view = self.view;
+                    let full = if view == View::Profile {
+                        self.cut_bar(ui, full, &mut req)
+                    } else {
+                        full
+                    };
                     imagery_view = self.draw_pane(ui, full, view, &mut req);
                     if view != View::Profile {
                         self.layers_icon(ui, full);
@@ -1526,6 +1560,11 @@ impl eframe::App for App {
                         let body =
                             egui::Rect::from_min_max(pane.min + egui::vec2(0.0, HEADER), pane.max);
                         self.pane_header(ui, head, view);
+                        let body = if view == View::Profile {
+                            self.cut_bar(ui, body, &mut req)
+                        } else {
+                            body
+                        };
                         let drawn = self.draw_pane(ui, body, view, &mut req);
                         if view != View::Profile {
                             self.layers_icon(ui, body);
@@ -1605,7 +1644,11 @@ impl eframe::App for App {
                 }
             }
             match req.action.take() {
-                Some(Action::MakeProfile) => self.make_profile(state),
+                Some(Action::MakeProfile) => {
+                    // A new cut opens beside the view it was drawn in.
+                    self.layout = Layout::Split;
+                    self.make_profile(state);
+                }
                 Some(Action::ShowProfile) => {
                     if !self.profile_is_current() {
                         self.make_profile(state);
