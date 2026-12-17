@@ -86,6 +86,7 @@ pub struct Settings {
     oblique_url_chosen: bool,
     check_updates: bool,
     color_rgb: bool,
+    color_intensity: bool,
     edl: bool,
     edl_strength: f32,
     tile_outlines: bool,
@@ -113,6 +114,7 @@ impl Default for Settings {
             oblique_url_chosen: false,
             check_updates: true,
             color_rgb: false,
+            color_intensity: false,
             edl: false,
             edl_strength: 0.5,
             tile_outlines: false,
@@ -155,6 +157,7 @@ impl Settings {
             oblique_url_chosen: true,
             check_updates: app.check_updates,
             color_rgb: app.color_rgb,
+            color_intensity: app.color_intensity,
             edl: app.edl,
             edl_strength: app.edl_strength,
             tile_outlines: app.tile_outlines,
@@ -220,6 +223,7 @@ impl Settings {
         app.split_ratio = self.split_ratio.clamp(0.2, 0.8);
         app.check_updates = self.check_updates;
         app.color_rgb = self.color_rgb;
+        app.color_intensity = self.color_intensity && !self.color_rgb;
         app.edl = self.edl;
         app.edl_strength = self.edl_strength.clamp(0.05, 2.0);
         app.tile_outlines = self.tile_outlines;

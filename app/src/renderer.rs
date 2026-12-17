@@ -9,17 +9,27 @@ pub struct Vertex {
     /// Low byte: point flags (synthetic, key-point, withheld, overlap, outside-box) for the exclude
     /// filter. The next three bytes: the file's own red, green and blue.
     flags: u32,
+    /// Return intensity as a gray level, 0..=255.
+    gray: u32,
 }
 
 impl Vertex {
     /// `color` is the class color; its top byte carries the class number, so the shader can hide
     /// classes. `file_rgb` is the point's own color, shown when coloring by RGB.
-    pub fn new(pos: [f32; 3], color: [u8; 3], class: u8, flags: u8, file_rgb: [u8; 3]) -> Self {
+    pub fn new(
+        pos: [f32; 3],
+        color: [u8; 3],
+        class: u8,
+        flags: u8,
+        file_rgb: [u8; 3],
+        gray: u8,
+    ) -> Self {
         let rgb = file_rgb[0] as u32 | (file_rgb[1] as u32) << 8 | (file_rgb[2] as u32) << 16;
         Self {
             pos,
             color: Self::pack(color, class),
             flags: flags as u32 | rgb << 8,
+            gray: gray as u32,
         }
     }
 
@@ -144,7 +154,7 @@ fn in_area(p: vec2<f32>) -> bool {
 
 
 @vertex
-fn vs(@builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) color: u32, @location(2) flags: u32) -> VOut {
+fn vs(@builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) color: u32, @location(2) flags: u32, @location(3) gray: u32) -> VOut {
     // Expand each point into a square of `size` pixels (triangle strip).
     let corner = vec2<f32>(f32(vi & 1u), f32(vi >> 1u)) * 2.0 - 1.0;
     var o: VOut;
@@ -161,8 +171,13 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) pos: vec3<f32>, @location(1) 
     }
     let p = u.mvp * vec4<f32>(pos, 1.0);
     o.pos = vec4<f32>(p.xy + corner * (u.size / u.viewport) * p.w, p.zw);
-    // mode 1: the file's own color; otherwise the class color.
-    let packed = select(color & 0x00FFFFFFu, flags >> 8u, u.mode > 0.5);
+    // mode 1: the file's own color; 2: intensity; otherwise the class color.
+    var packed = color & 0x00FFFFFFu;
+    if u.mode > 1.5 {
+        packed = gray * 0x010101u;
+    } else if u.mode > 0.5 {
+        packed = flags >> 8u;
+    }
     o.color = vec4<f32>(unpack4x8unorm(packed).rgb, 1.0);
     return o;
 }
@@ -233,7 +248,7 @@ impl PointRenderer {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Uint32],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Uint32, 2 => Uint32, 3 => Uint32],
                 })],
             },
             fragment: Some(wgpu::FragmentState {
@@ -268,7 +283,7 @@ impl PointRenderer {
         }
     }
 
-    /// 4M vertices * 16 B = 64 MB per chunk, well under the 256 MB default limit.
+    /// 4M vertices * 20 B = 80 MB per chunk, well under the 256 MB default limit.
     pub const CHUNK: usize = 4_000_000;
 
     fn make_chunks(device: &wgpu::Device, vertices: &[Vertex]) -> Vec<(wgpu::Buffer, u32)> {
@@ -467,6 +482,14 @@ pub struct EdlParams {
     pub far: f32,
 }
 
+/// In the order of the shader's `mode`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ColorBy {
+    Class,
+    Rgb,
+    Intensity,
+}
+
 #[derive(Clone, Copy)]
 pub enum Layer {
     Scene,
@@ -488,8 +511,8 @@ pub struct PointCallback {
     pub exclude: u32,
     /// Show only points inside this polygon and elevation range.
     pub crop: CropUniform,
-    /// Color points by the file's own RGB instead of by class.
-    pub use_rgb: bool,
+    /// What the points are colored by.
+    pub color_by: ColorBy,
     /// Eye-dome lighting, for the 3D view.
     pub edl: Option<EdlParams>,
 }
@@ -512,7 +535,7 @@ impl egui_wgpu::CallbackTrait for PointCallback {
         data[16] = (self.viewport[0] * ppp).max(1.0);
         data[17] = (self.viewport[1] * ppp).max(1.0);
         data[18] = self.point_size * ppp;
-        data[19] = if self.use_rgb { 1.0 } else { 0.0 };
+        data[19] = self.color_by as u32 as f32;
         queue.write_buffer(&r.uniforms[self.slot], 0, bytemuck::cast_slice(&data));
         queue.write_buffer(
             &r.uniforms[self.slot],

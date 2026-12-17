@@ -20,11 +20,12 @@ pub enum Command {
     Oblique,
     Settings,
     Rgb,
+    Intensity,
     EyeDome,
 }
 
 /// Each command with its saved identifier, its description and its default key.
-const COMMANDS: [(Command, &str, &str, Key); 17] = [
+const COMMANDS: [(Command, &str, &str, Key); 18] = [
     (Command::Navigate, "navigate", "Navigate tool", Key::V),
     (Command::Identify, "identify", "Identify tool", Key::I),
     (Command::Area, "area", "Area box tool", Key::A),
@@ -56,6 +57,12 @@ const COMMANDS: [(Command, &str, &str, Key); 17] = [
     ),
     (Command::Settings, "settings", "Settings window", Key::G),
     (Command::Rgb, "rgb", "RGB colors on or off", Key::R),
+    (
+        Command::Intensity,
+        "intensity",
+        "Intensity colors on or off",
+        Key::W,
+    ),
     (
         Command::EyeDome,
         "eye_dome",
@@ -125,6 +132,7 @@ impl Keymap {
             (Oblique, Key::O),
             (Settings, Key::H),
             (Rgb, Key::U),
+            (Intensity, Key::Slash),
             (EyeDome, Key::P),
         ] {
             map.keys[Self::index(command)] = key;

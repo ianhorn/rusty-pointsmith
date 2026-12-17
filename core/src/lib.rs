@@ -65,6 +65,8 @@ pub struct PointCloud {
     pub flags: Vec<u8>,
     /// Each point's color from the file, 8 bits per channel; empty when the point format has none.
     pub rgb: Vec<[u8; 3]>,
+    /// Each point's return intensity; empty when the file records none.
+    pub intensity: Vec<u16>,
     pub min: [f32; 3],
     pub max: [f32; 3],
     /// Classes as last read from / written to disk.
@@ -105,6 +107,7 @@ impl PointCloud {
             classes,
             flags,
             rgb: Vec::new(),
+            intensity: Vec::new(),
             min,
             max,
             baseline,
@@ -124,6 +127,33 @@ impl PointCloud {
     /// The file color of point `i`, or black when the file has none.
     pub fn color(&self, i: usize) -> [u8; 3] {
         self.rgb.get(i).copied().unwrap_or([0; 3])
+    }
+
+    /// True if the file carried return intensities.
+    pub fn has_intensity(&self) -> bool {
+        !self.intensity.is_empty()
+    }
+
+    /// The intensities that map to black and white: the 2nd and 98th percentiles, so a few
+    /// very bright or dark returns do not wash out the rest.
+    pub fn intensity_range(&self) -> (u16, u16) {
+        if self.intensity.is_empty() {
+            return (0, u16::MAX);
+        }
+        let mut counts = vec![0usize; 1 << 16];
+        for &v in &self.intensity {
+            counts[v as usize] += 1;
+        }
+        let n = self.intensity.len();
+        let at = |rank: usize| {
+            let mut seen = 0;
+            let found = counts.iter().position(|&c| {
+                seen += c;
+                seen > rank
+            });
+            found.unwrap_or(0) as u16
+        };
+        (at(n / 50), at(n - 1 - n / 50))
     }
 
     pub fn len(&self) -> usize {
@@ -428,6 +458,11 @@ impl PointCloud {
             extra.rgb.resize(extra.len(), [0; 3]);
             self.rgb.append(&mut extra.rgb);
         }
+        if self.has_intensity() || extra.has_intensity() {
+            self.intensity.resize(start, 0);
+            extra.intensity.resize(extra.len(), 0);
+            self.intensity.append(&mut extra.intensity);
+        }
         self.positions.append(&mut extra.positions);
         self.classes.append(&mut extra.classes);
         self.flags.append(&mut extra.flags);
@@ -467,6 +502,9 @@ impl PointCloud {
         self.baseline.drain(range.clone());
         if self.has_rgb() {
             self.rgb.drain(range.clone());
+        }
+        if self.has_intensity() {
+            self.intensity.drain(range.clone());
         }
         self.dirty = self
             .dirty
@@ -541,6 +579,7 @@ impl PointCloud {
         let mut classes: Vec<u8> = Vec::with_capacity(total);
         let mut flags: Vec<u8> = Vec::with_capacity(total);
         let mut rgb: Vec<[u8; 3]> = Vec::new();
+        let mut intensity: Vec<u16> = Vec::new();
         let mut tiles = Vec::new();
         for (vpc_index, path) in files {
             let mut source = save::SourceInfo::read(path)?;
@@ -577,6 +616,11 @@ impl PointCloud {
                     f
                 }
             }));
+            let returns = read_intensity(&data);
+            if !returns.is_empty() {
+                intensity.resize(start, 0);
+                intensity.extend(returns);
+            }
             let colors = read_rgb(&data);
             if !colors.is_empty() {
                 rgb.resize(start, [0; 3]);
@@ -595,10 +639,14 @@ impl PointCloud {
         if !rgb.is_empty() {
             rgb.resize(positions.len(), [0; 3]);
         }
+        if !intensity.is_empty() {
+            intensity.resize(positions.len(), 0);
+        }
 
         let mut cloud = Self::from_parts(origin, positions, classes);
         cloud.flags = flags;
         cloud.rgb = rgb;
+        cloud.intensity = intensity;
         cloud.tiles = tiles;
         if let Some((epsg, wkt)) = crs {
             cloud.crs_epsg = epsg;
@@ -665,6 +713,20 @@ fn header_wkt(header: &las::Header) -> Option<String> {
 
 /// The per-point color, scaled to 8 bits. LAS stores 16 bits per channel, but many files hold
 /// 8-bit values in them, so a file whose largest value fits in a byte is used as it is.
+fn read_intensity(data: &las::PointData) -> Vec<u16> {
+    // Intensity follows x, y and z in every point format.
+    let values: Vec<u16> = data
+        .raw_bytes()
+        .chunks_exact(data.record_len())
+        .map(|r| u16::from_le_bytes([r[12], r[13]]))
+        .collect();
+    // All zero means the sensor's values were never written.
+    if values.iter().all(|&v| v == 0) {
+        return Vec::new();
+    }
+    values
+}
+
 fn read_rgb(data: &las::PointData) -> Vec<[u8; 3]> {
     let format = data.format();
     if !format.has_color {
@@ -1026,6 +1088,17 @@ mod tests {
         let b = PointCloud::load_las(dir.join("b.las")).unwrap();
         assert_eq!((b.classes[3], b.classes[49], b.classes[4]), (9, 9, 2));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn intensity_is_stretched_between_percentiles() {
+        let mut cloud = PointCloud::from_parts([0.0; 3], vec![[0.0; 3]; 1000], vec![0; 1000]);
+        assert!(!cloud.has_intensity());
+        cloud.intensity = (0..1000).map(|i| 1000 + i as u16).collect();
+        // One glint and one dropout do not move the ends.
+        cloud.intensity[0] = 0;
+        cloud.intensity[999] = 60000;
+        assert_eq!(cloud.intensity_range(), (1020, 1979));
     }
 
     #[test]

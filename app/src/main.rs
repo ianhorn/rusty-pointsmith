@@ -27,7 +27,7 @@ use image_renderer::ImageRenderer;
 use imagery_ui::ImageryState;
 use pointsmith_core::{ClassTable, EditRecord, PointCloud, ProfileData, Section, Side};
 use pointsmith_imagery::Extent;
-use renderer::{PointRenderer, Vertex};
+use renderer::{ColorBy, PointRenderer, Vertex};
 use settings::Settings;
 
 const BACKGROUND: Color32 = Color32::from_rgb(18, 20, 26);
@@ -295,6 +295,10 @@ struct App {
     point_size: f32,
     /// Color points by the file's own RGB instead of by class.
     color_rgb: bool,
+    /// Color by return intensity. At most one of this and `color_rgb` is on.
+    color_intensity: bool,
+    /// The intensities drawn as black and as white.
+    intensity_range: (u16, u16),
     /// Eye-dome lighting in the 3D view, and how strong it is.
     edl: bool,
     edl_strength: f32,
@@ -330,10 +334,18 @@ fn with_renderer<R>(state: &RenderState, f: impl FnOnce(&mut PointRenderer) -> R
     f(r.callback_resources.get_mut().unwrap())
 }
 
+/// Point `i`'s intensity as a gray level, stretched over `range`.
+fn gray(cloud: &PointCloud, i: usize, (lo, hi): (u16, u16)) -> u8 {
+    let v = cloud.intensity.get(i).copied().unwrap_or(0);
+    let t = v.saturating_sub(lo) as f32 / hi.saturating_sub(lo).max(1) as f32;
+    (t.min(1.0) * 255.0).round() as u8
+}
+
 fn profile_vertices(
     cloud: &PointCloud,
     data: &ProfileData,
     table: &ClassTable,
+    range: (u16, u16),
     outside: impl Fn(usize) -> bool,
 ) -> Vec<Vertex> {
     (0..data.len())
@@ -346,6 +358,7 @@ fn profile_vertices(
                 class,
                 cloud.flags[i],
                 cloud.color(i),
+                gray(cloud, i, range),
             );
             if outside(i) {
                 v.flagged(OUTSIDE_BOX)
@@ -460,6 +473,8 @@ impl App {
             input: InputMode::Touchpad,
             point_size: 3.0,
             color_rgb: false,
+            color_intensity: false,
+            intensity_range: (0, u16::MAX),
             edl: false,
             edl_strength: 0.5,
             status: "Pass a .las path as the first argument, or use File > Open".into(),
@@ -592,13 +607,24 @@ impl App {
     /// Send the cloud's points to the GPU and count its classes and flags.
     fn upload_points(&mut self, state: &RenderState) {
         let Some(cloud) = &self.cloud else { return };
+        self.intensity_range = cloud.intensity_range();
+        let range = self.intensity_range;
         let vertices: Vec<Vertex> = cloud
             .positions
             .iter()
             .zip(&cloud.classes)
             .zip(&cloud.flags)
             .enumerate()
-            .map(|(i, ((p, &c), &f))| Vertex::new(*p, self.classes.color(c), c, f, cloud.color(i)))
+            .map(|(i, ((p, &c), &f))| {
+                Vertex::new(
+                    *p,
+                    self.classes.color(c),
+                    c,
+                    f,
+                    cloud.color(i),
+                    gray(cloud, i, range),
+                )
+            })
             .collect();
         with_renderer(state, |r| r.set_points(&state.device, &vertices));
         let mut h = [0usize; 256];
@@ -698,7 +724,7 @@ impl App {
             self.status = "No points inside that section".into();
             return;
         }
-        let v = profile_vertices(cloud, &data, &self.classes, |i| {
+        let v = profile_vertices(cloud, &data, &self.classes, self.intensity_range, |i| {
             self.outside_crop(cloud.positions[i])
         });
         with_renderer(state, |r| r.set_profile(&state.device, &v));
@@ -1011,7 +1037,7 @@ impl App {
             p.ref_open = false;
         }
         let crop = self.crop.as_ref().filter(|c| c.on);
-        let v = profile_vertices(cloud, &p.data, &self.classes, |i| {
+        let v = profile_vertices(cloud, &p.data, &self.classes, self.intensity_range, |i| {
             crop.is_some_and(|c| {
                 let q = cloud.positions[i];
                 let inside =
@@ -1088,6 +1114,7 @@ impl App {
                             class,
                             cloud.flags[i],
                             cloud.color(i),
+                            gray(cloud, i, self.intensity_range),
                         )
                     })
                     .collect();
@@ -1095,7 +1122,7 @@ impl App {
             }
         }
         if let Some(p) = &self.profile {
-            let v = profile_vertices(cloud, &p.data, &self.classes, |i| {
+            let v = profile_vertices(cloud, &p.data, &self.classes, self.intensity_range, |i| {
                 self.outside_crop(cloud.positions[i])
             });
             with_renderer(state, |r| r.set_profile(&state.device, &v));
@@ -1103,8 +1130,13 @@ impl App {
     }
 
     /// Draw points in the file's own colors: wanted, and the file has them.
-    pub(crate) fn use_rgb(&self) -> bool {
-        self.color_rgb && self.cloud.as_ref().is_some_and(|c| c.has_rgb())
+    /// What the points are colored by: the chosen mode, if the file has it.
+    pub(crate) fn color_by(&self) -> ColorBy {
+        match &self.cloud {
+            Some(c) if self.color_rgb && c.has_rgb() => ColorBy::Rgb,
+            Some(c) if self.color_intensity && c.has_intensity() => ColorBy::Intensity,
+            _ => ColorBy::Class,
+        }
     }
 
     /// Eye-dome lighting settings for the 3D view, when it is on.

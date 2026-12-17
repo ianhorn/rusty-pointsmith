@@ -5,6 +5,7 @@ use pointsmith_core::{FLAG_KEY_POINT, FLAG_OVERLAP, FLAG_SYNTHETIC, FLAG_WITHHEL
 
 use crate::camera::InputMode;
 use crate::keys::Command;
+use crate::renderer::ColorBy;
 use crate::settings_ui::Tab;
 use crate::{Action, App, Layout, Requests, Tool, View, WidthMode};
 
@@ -264,6 +265,9 @@ impl App {
         if hit(ui, Command::Rgb) {
             self.toggle_rgb();
         }
+        if hit(ui, Command::Intensity) {
+            self.toggle_intensity();
+        }
         if hit(ui, Command::EyeDome) {
             self.edl = !self.edl;
         }
@@ -279,8 +283,23 @@ impl App {
     /// Color by the file's RGB or by class.
     fn toggle_rgb(&mut self) {
         match &self.cloud {
-            Some(c) if c.has_rgb() => self.color_rgb = !self.color_rgb,
+            Some(c) if c.has_rgb() => {
+                self.color_rgb = self.color_by() != ColorBy::Rgb;
+                self.color_intensity = false;
+            }
             Some(_) => self.status = "This file has no RGB colors".into(),
+            None => {}
+        }
+    }
+
+    /// Color by the return intensity or by class.
+    fn toggle_intensity(&mut self) {
+        match &self.cloud {
+            Some(c) if c.has_intensity() => {
+                self.color_intensity = self.color_by() != ColorBy::Intensity;
+                self.color_rgb = false;
+            }
+            Some(_) => self.status = "This file has no intensity values".into(),
             None => {}
         }
     }
@@ -1011,7 +1030,7 @@ impl App {
                         ui.add_sized(
                             [88.0, 32.0],
                             egui::Button::new(format!("RGB  {}", self.keymap.label(Command::Rgb)))
-                                .selected(self.use_rgb()),
+                                .selected(self.color_by() == ColorBy::Rgb),
                         )
                     })
                     .inner
@@ -1024,11 +1043,34 @@ impl App {
                 {
                     self.toggle_rgb();
                 }
+                let has_intensity = self.cloud.as_ref().is_some_and(|c| c.has_intensity());
+                if ui
+                    .add_enabled_ui(has_intensity, |ui| {
+                        ui.add_sized(
+                            [88.0, 32.0],
+                            egui::Button::new(format!(
+                                "Intensity  {}",
+                                self.keymap.label(Command::Intensity)
+                            ))
+                            .selected(self.color_by() == ColorBy::Intensity),
+                        )
+                    })
+                    .inner
+                    .on_hover_text(format!(
+                        "Color points by the strength of the laser return, dark to light, instead of by class ({})",
+                        self.keymap.label(Command::Intensity)
+                    ))
+                    .on_disabled_hover_text("Open a file with intensity values")
+                    .clicked()
+                {
+                    self.toggle_intensity();
+                }
                 if ui
                     .add_sized(
                         [88.0, 32.0],
                         egui::Button::new(format!(
                             "Eye-dome  {}",
+
                             self.keymap.label(Command::EyeDome)
                         ))
                         .selected(self.edl),
@@ -1692,6 +1734,7 @@ impl App {
                 (key(Points), "Points panel: turn classes on and off"),
                 (key(Imagery), "Imagery panel"),
                 (key(Rgb), "Color points by the file's RGB, or by class"),
+                (key(Intensity), "Color points by intensity, or by class"),
                 (key(EyeDome), "Eye-dome lighting in the 3D view (strength in Settings)"),
                 (&settings, "Settings, including changing the shortcuts above"),
                 ("Esc", "Step back: cancel, clear the point, close the profile, clear the area box"),
