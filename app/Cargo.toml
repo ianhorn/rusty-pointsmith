@@ -53,6 +53,13 @@ signing-identity = "-"
 installer-mode = "currentUser"
 installer-icon = "icons/icon.ico"
 
+[package.metadata.packager.appimage]
+# The window library (winit) loads these at run time, so the AppImage bundler never sees them
+# and leaves them out. A system without them (a minimal install, or the AppImage catalog's
+# test machine) then fails to start with "libxkbcommon-x11.so could not be loaded". They are
+# copied from the build machine, which has them from libxkbcommon-dev and its dependencies.
+libs = ["libxkbcommon-x11.so.0", "libxkbcommon.so.0", "libxcb-xkb.so.1"]
+
 [package.metadata.packager.deb]
 depends = ["libgtk-3-0 | libgtk-3-0t64", "libxkbcommon0"]
 section = "science"
