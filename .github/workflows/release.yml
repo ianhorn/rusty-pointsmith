@@ -64,6 +64,8 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libgtk-3-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libfuse2 file
           # Not pulled in by libxkbcommon-dev, but the AppImage bundles it (see app/Cargo.toml).
           sudo apt-get install -y libxkbcommon-x11-0
+          # appimagetool makes the .zsync file that AppImageUpdate reads, if this is installed.
+          sudo apt-get install -y zsync
       - name: Install cargo-packager
         run: cargo install cargo-packager --locked --version 0.11.8
       - name: Pre-fetch AppRun with read/execute for everyone
@@ -80,6 +82,9 @@ jobs:
         env:
           # linuxdeploy is itself an AppImage; CI has no FUSE mount.
           APPIMAGE_EXTRACT_AND_RUN: "1"
+          # Written into the AppImage so AppImageUpdate can find newer releases of it
+          # (only the Linux build uses it).
+          LDAI_UPDATE_INFORMATION: gh-releases-zsync|${{ github.repository_owner }}|${{ github.event.repository.name }}|latest|pointsmith_*_x86_64.AppImage.zsync
         run: cargo packager --release --formats ${{ matrix.formats }}
       - name: Check the AppImage carries the libraries loaded at run time
         # The bundler skips a library it can't find without saying so, and the app then
@@ -96,6 +101,17 @@ jobs:
             fi
           done
           rm -rf squashfs-root
+      - name: Put the AppImage's .zsync file with the installers
+        # It lets AppImageUpdate fetch only what changed. Where the tool writes it depends on
+        # its working folder, so look for it.
+        if: runner.os == 'Linux'
+        run: |
+          zs=$(find target -name '*.AppImage.zsync' | head -n 1)
+          if [ -z "$zs" ]; then
+            echo "::error::No .zsync file was made, so the AppImage has no update information"
+            exit 1
+          fi
+          [ "$(dirname "$zs")" = target/packages ] || mv "$zs" target/packages/
       - name: Check the Mac app is signed
         # An unsigned app is reported as "damaged" on Apple Silicon.
         if: runner.os == 'macOS'
@@ -117,6 +133,7 @@ jobs:
             target/packages/*.dmg
             target/packages/*.deb
             target/packages/*.AppImage
+            target/packages/*.zsync
           if-no-files-found: error
       - name: Attach to the draft release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -125,4 +142,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           shopt -s nullglob
-          gh release upload "$GITHUB_REF_NAME" --clobber target/packages/*.{exe,msi,dmg,deb,AppImage}
+          gh release upload "$GITHUB_REF_NAME" --clobber target/packages/*.{exe,msi,dmg,deb,AppImage,zsync}
