@@ -39,9 +39,10 @@ impl App {
         let response = ui.interact(rect, id, egui::Sense::click_and_drag());
         let [r, g, b] = self.background;
         painter.rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
+        self.pane_rects[crate::view_slot(view)] = Some(rect);
         // Pressing in a pane makes it the active one, whose tools the rail shows.
         if response.is_pointer_button_down_on() && view != self.view {
-            self.view = view;
+            self.focus_pane(view);
         }
         // Tools belong to the active view; the other pane just navigates.
         let tool = if view == self.view {

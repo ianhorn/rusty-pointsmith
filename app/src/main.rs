@@ -175,8 +175,16 @@ struct App {
     plan_cam: OrthoCamera,
     view: View,
     last_view: View,
-    /// The active tool in the rail.
+    /// The active tool in the rail: the tool of the active pane (`view`).
     tool: Tool,
+    /// Each pane's own tool (3D, Plan, Profile). The active pane's lives in `tool`;
+    /// the others keep theirs here until the mouse comes back to them.
+    pane_tools: [Tool; 3],
+    /// Where each pane was drawn last frame, to tell which one the mouse is over.
+    pane_rects: [Option<egui::Rect>; 3],
+    /// The pane the mouse has moved into but not yet stayed in long enough to take over,
+    /// and the time it arrived.
+    hover_pane: Option<(View, f64)>,
     show_help: bool,
     /// Color behind the points in every view.
     background: [u8; 3],
@@ -403,6 +411,9 @@ impl App {
             view: View::Scene,
             last_view: View::Scene,
             tool: Tool::Navigate,
+            pane_tools: [Tool::Navigate, Tool::Navigate, Tool::Classify],
+            pane_rects: [None; 3],
+            hover_pane: None,
             show_help: false,
             exclude_flags: 0,
             cls_draft: Vec::new(),
@@ -1431,6 +1442,8 @@ impl eframe::App for App {
         if matches!(self.view, View::Scene | View::Plan) {
             self.map_view = self.view;
         }
+        // In the split layout the pane under the mouse is the one the keys and rail act on.
+        self.follow_pointer(ui.ctx());
         self.handle_shortcuts(ui, &mut req);
         self.top_bar(ui, &mut req);
 
@@ -1448,6 +1461,8 @@ impl eframe::App for App {
                 _ => {}
             }
             let from = self.last_view;
+            // The pane being left keeps its tool for when the mouse returns to it.
+            self.pane_tools[view_slot(from)] = self.tool;
             // Remember the tool in use before the profile opens, to give it back on return.
             if self.view == View::Profile {
                 self.tool_before_profile = Some((from, self.tool));

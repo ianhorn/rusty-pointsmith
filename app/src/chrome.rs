@@ -84,6 +84,73 @@ impl App {
         }
     }
 
+    /// Make `view` the active pane (the one the keys and the tool rail act on), giving it
+    /// back its own tool. Each pane keeps the tool it last had, so changing tool in one
+    /// never changes another. Unlike a change of view through the tabs or 1/2/3, nothing
+    /// is reset or synced: both panes are already on screen.
+    pub fn focus_pane(&mut self, view: View) {
+        if view == self.view {
+            return;
+        }
+        self.pane_tools[crate::view_slot(self.view)] = self.tool;
+        self.view = view;
+        self.last_view = view;
+        self.tool = self.pane_tools[crate::view_slot(view)];
+        if !tools_for(view).contains(&self.tool) {
+            self.tool = Tool::Navigate;
+        }
+        self.awaiting_width = false;
+    }
+
+    /// In the split layout, make the pane under the mouse the active one. A key press
+    /// takes effect on the pane the mouse is over at once. Moving across a pane on the
+    /// way to the tool rail does not: the mouse has to rest there for a moment, so a
+    /// click on the rail still goes to the pane it came from.
+    pub fn follow_pointer(&mut self, ctx: &egui::Context) {
+        /// How long the mouse rests in another pane before it takes over, in seconds.
+        const DWELL: f64 = 0.25;
+        // Where the panes were last frame; this frame's drawing fills it in again.
+        let rects = std::mem::take(&mut self.pane_rects);
+        // A change of view made last frame (a tab, 1/2/3) is settled by the main loop first.
+        if self.layout != Layout::Split || self.view != self.last_view {
+            self.hover_pane = None;
+            return;
+        }
+        let over_a_pane = ctx.input(|i| i.pointer.hover_pos()).filter(|&pos| {
+            // Not through a window or menu floating above the panes.
+            ctx.layer_id_at(pos)
+                .is_none_or(|l| l.order == egui::Order::Background)
+        });
+        let hovered = over_a_pane.and_then(|pos| {
+            [View::Scene, View::Plan, View::Profile]
+                .into_iter()
+                .find(|&v| rects[crate::view_slot(v)].is_some_and(|r| r.contains(pos)))
+        });
+        let Some(view) = hovered.filter(|&v| v != self.view) else {
+            self.hover_pane = None;
+            return;
+        };
+        let now = ctx.input(|i| i.time);
+        let since = match self.hover_pane {
+            Some((v, t)) if v == view => t,
+            _ => {
+                self.hover_pane = Some((view, now));
+                now
+            }
+        };
+        let key_pressed = ctx.input(|i| {
+            i.events
+                .iter()
+                .any(|e| matches!(e, egui::Event::Key { pressed: true, .. }))
+        });
+        if key_pressed || now - since >= DWELL {
+            self.hover_pane = None;
+            self.focus_pane(view);
+        } else {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(DWELL - (now - since)));
+        }
+    }
+
     /// Pick a sensible tool when the view changes.
     pub fn tool_for_new_view(&mut self) {
         let allowed = tools_for(self.view);
@@ -1754,7 +1821,7 @@ impl App {
             section(ui, "Everywhere", &[
                 (&views, &profile),
                 (key(SwitchLayout), "Switch between one full-window view and the split layout"),
-                (&tools, "Tools: Navigate, Identify, Area box, Section, Classify, Measure"),
+                (&tools, "Tools: Navigate, Identify, Area box, Section, Classify, Measure. In split view each pane keeps its own tool, and the keys act on the pane under the mouse"),
                 (key(Layers), "Layers: turn points and imagery on and off"),
                 (key(Oblique), "Open the oblique viewer at the spot under the mouse (enter your own link in the View menu first)"),
                 (key(Points), "Points panel: turn classes on and off"),
