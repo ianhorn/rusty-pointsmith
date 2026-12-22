@@ -447,6 +447,10 @@ impl App {
                         self.show_help = true;
                         ui.close();
                     }
+                    if ui.button("Send feedback...").clicked() {
+                        self.open_feedback();
+                        ui.close();
+                    }
                     ui.separator();
                     if ui.button("Check for updates...").clicked() {
                         self.check_for_updates(ui.ctx(), true);
@@ -1198,6 +1202,13 @@ impl App {
                     .clicked()
                 {
                     self.show_help = true;
+                }
+                if ui
+                    .add_sized([88.0, 32.0], egui::Button::new("Feedback"))
+                    .on_hover_text("Report a problem or send a message")
+                    .clicked()
+                {
+                    self.open_feedback();
                 }
             });
     }
