@@ -4,6 +4,7 @@
 mod camera;
 mod chrome;
 mod export_ui;
+mod feedback;
 mod image_renderer;
 mod imagery_ui;
 mod keys;
@@ -248,6 +249,7 @@ struct App {
     export: export_ui::ExportState,
     check_updates: bool,
     update: update::UpdateState,
+    feedback: feedback::FeedbackState,
     /// How the Classify tool picks points in the 3D and Plan views.
     shape: shapes::Shape,
     /// Radius of the brush, stamp and circle cursor, in screen pixels.
@@ -442,6 +444,7 @@ impl App {
             export: Default::default(),
             check_updates: true,
             update: Default::default(),
+            feedback: Default::default(),
             shape: shapes::Shape::Outline,
             brush_px: 24.0,
             brush_square: false,
@@ -1499,6 +1502,7 @@ impl eframe::App for App {
         self.tile_job_window(ui.ctx(), state.as_ref());
         self.export_window(ui.ctx());
         self.update_checks(ui.ctx());
+        self.feedback_window(ui.ctx());
 
         // The central area: one view filling it, or the map view beside the profile.
         egui::CentralPanel::default().show(ui, |ui| {
