@@ -4,6 +4,10 @@ name: Release
 # installers and attach them to a draft GitHub Release, ready to review and
 # publish. "Run workflow" on the Actions tab builds them as downloadable
 # artifacts only, without a release.
+#
+# The Windows app and installers are signed with Azure Artifact Signing. The job signs in
+# to Azure through the `release` environment (no stored password), which needs these
+# environment variables: AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID.
 on:
   push:
     tags: ["v*"]
@@ -53,6 +57,11 @@ jobs:
             os: ubuntu-22.04
             formats: deb,appimage
     runs-on: ${{ matrix.os }}
+    # Azure only accepts sign-ins from this environment. Only Windows is signed there.
+    environment: ${{ matrix.name == 'Windows' && 'release' || '' }}
+    permissions:
+      contents: write
+      id-token: write # for the Azure sign-in
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
@@ -77,6 +86,30 @@ jobs:
           mkdir -p "$dir"
           curl -fsSL -o "$dir/AppRun-x86_64" https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
           chmod 755 "$dir/AppRun-x86_64"
+      # The app is signed before it is packed, so the installed copy is signed too. The
+      # packager runs `cargo build` again, which leaves the finished, signed file alone.
+      - name: Build the Windows app
+        if: runner.os == 'Windows'
+        run: cargo build --release -p pointsmith
+      - name: Sign in to Azure (app)
+        if: runner.os == 'Windows'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the app
+        if: runner.os == 'Windows'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: https://cus.codesigning.azure.net/
+          signing-account-name: Signing12
+          certificate-profile-name: Ian-Cert
+          files: ${{ github.workspace }}\target\release\pointsmith.exe
+          file-digest: SHA256
+          # The certificate lasts only days. The timestamp keeps the signature valid after that.
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
       - name: Build installers
         working-directory: app
         env:
@@ -86,6 +119,38 @@ jobs:
           # (only the Linux build uses it).
           LDAI_UPDATE_INFORMATION: gh-releases-zsync|${{ github.repository_owner }}|${{ github.event.repository.name }}|latest|pointsmith_*_x86_64.AppImage.zsync
         run: cargo packager --release --formats ${{ matrix.formats }}
+      # A second sign-in, because the first one may have expired while packaging.
+      - name: Sign in to Azure (installers)
+        if: runner.os == 'Windows'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign the installers
+        if: runner.os == 'Windows'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: https://cus.codesigning.azure.net/
+          signing-account-name: Signing12
+          certificate-profile-name: Ian-Cert
+          files-folder: ${{ github.workspace }}\target\packages
+          files-folder-filter: exe,msi
+          file-digest: SHA256
+          # The certificate lasts only days. The timestamp keeps the signature valid after that.
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Check the Windows signatures
+        if: runner.os == 'Windows'
+        run: |
+          $files = @(Get-Item target/release/pointsmith.exe) + @(Get-ChildItem target/packages/* -Include *.exe, *.msi)
+          if ($files.Count -lt 3) { throw "Expected the app, the .exe installer and the .msi" }
+          foreach ($file in $files) {
+            $sig = Get-AuthenticodeSignature $file.FullName
+            Write-Host "$($file.Name): $($sig.Status), $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($file.Name) is not validly signed: $($sig.StatusMessage)" }
+            if (-not $sig.TimeStamperCertificate) { throw "$($file.Name) has no timestamp" }
+          }
       - name: Check the AppImage carries the libraries loaded at run time
         # The bundler skips a library it can't find without saying so, and the app then
         # fails to start on a system that lacks it.
