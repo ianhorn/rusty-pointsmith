@@ -73,12 +73,14 @@ Download the installer for your system from the
 
 Your system may warn you the first time.
 
-- **Windows:** the app and installers are signed (releases after 0.6.0), but SmartScreen can still say
-  "Windows protected your PC" while a new release builds up a reputation. Check that the publisher
-  is the project's author, then choose **More info > Run anyway**.
-- **macOS:** the app isn't signed with a paid developer certificate. Drag the app to Applications and open it. When macOS blocks it, go to **System
-  Settings > Privacy & Security** and click **Open Anyway**. If it says the app is "damaged"
-  (releases up to 0.1.42), run this in Terminal, then open it again:
+- **Windows:** from 0.6.1 on, the app and installers are signed by **Richard Horn**, the legal name
+  of the author, Ian Horn. SmartScreen can still say "Windows protected your PC" while a new release
+  builds up a reputation. Choose **More info**, check that the publisher is Richard Horn, then
+  choose **Run anyway**.
+- **macOS:** the app isn't signed with a paid developer certificate. Drag it to Applications and
+  open it. When macOS blocks it, go to **System Settings > Privacy & Security** and click **Open
+  Anyway**. If it says the app is "damaged" (releases up to 0.1.42), run this in Terminal, then open
+  it again:
 
   ```bash
   xattr -cr "/Applications/Rusty Pointsmith.app"
