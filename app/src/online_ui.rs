@@ -18,7 +18,7 @@ use crate::chrome::group;
 const MAX_POINTS: u64 = 20_000_000;
 
 /// The plain statement of what editing an online file means, shown before anything is fetched.
-const EDITING_NOTE: &str = "The online file is read-only. Pointsmith fetches only the area you choose and saves it as a new file on this computer. You edit and save that file: nothing is uploaded, and the online file never changes. The new file holds only the area you chose, not the whole online file.";
+const EDITING_NOTE: &str = "The online file is read-only. Pointsmith fetches only the area you choose and saves it as a new file on this computer. You edit and save that file: nothing is uploaded, and the online file never changes. To edit, save the area locally; the new file holds only the area you chose, not the whole online file. To just look, view it without saving anything.";
 
 /// A web file that the open cloud is a clip of.
 pub(crate) struct OnlineSource {
@@ -386,15 +386,15 @@ impl App {
                         } else {
                             let ready = matches!(estimate, Some(Ok(_))) && !too_many;
                             if ui
-                                .add_enabled(ready, egui::Button::new("Fetch and edit"))
+                                .add_enabled(ready, egui::Button::new("Save area locally and edit"))
                                 .on_hover_text("Saves the area as a new file on this computer, then opens it for editing")
                                 .clicked()
                             {
                                 fetch = true;
                             }
                             if ui
-                                .add_enabled(ready, egui::Button::new("View only"))
-                                .on_hover_text("Just look at the area. Nothing is saved on this computer, and editing and saving are switched off")
+                                .add_enabled(ready, egui::Button::new("View / stream"))
+                                .on_hover_text("Look at the area straight from the web. Nothing is saved on this computer, and editing and saving are switched off")
                                 .clicked()
                             {
                                 view = true;

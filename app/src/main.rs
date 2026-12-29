@@ -1880,7 +1880,7 @@ fn point_in_polygon(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
 }
 
 /// Said when an edit or save is tried on a file opened from the web for viewing only.
-const VIEW_ONLY_NOTE: &str = "This file was opened from the web for viewing only. To edit, open it again with File > Open from a web address and choose Fetch and edit.";
+const VIEW_ONLY_NOTE: &str = "This file was opened from the web for viewing only. To edit, open it again with File > Open from a web address and choose Save area locally and edit.";
 
 /// The app icon, for the window title bar, taskbar and dock.
 fn app_icon() -> Option<egui::IconData> {
