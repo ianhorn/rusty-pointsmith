@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings and FAQ - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap">
+<nav><a class="brand" href="index.html">Rusty Pointsmith</a>
+<a href="getting-started.html">Getting started</a>
+<a href="tools.html">Tools and keys</a>
+<a href="web-files.html">Web files</a>
+<a href="settings-faq.html" class="here">Settings and FAQ</a>
+<a href="downloads.html">Downloads</a>
+<a href="https://github.com/ianhorn/rusty-pointsmith/issues/new">Report an issue</a></nav>
+<main>
+<h1>Settings and FAQ</h1>
+<h2>Settings</h2>
+<p>Open with the button above Help on the left, <kbd>G</kbd> or <kbd>Ctrl+,</kbd>. You can add and recolor point classes, set the coordinate system of a file that lacks one, pick a background color, change the eye-dome strength and change the keyboard shortcuts.</p>
+<h3>Class names and colors</h3>
+<p>The app starts with the LP360 class table (ASPRS 0 to 18 plus the extended classes 19 to 35) and adds class 68, Light pole, and class 69, Construction crane. To rename or recolor classes, or add your own, create a <code>classes.csv</code>. The first one found is used, looking in the folder you launch from, then your per-user folder, then next to the program. The per-user folder is <code>%APPDATA%\Rusty Pointsmith\classes.csv</code> on Windows, <code>~/Library/Application Support/Rusty-Pointsmith/classes.csv</code> on macOS and <code>~/.local/share/rustypointsmith/classes.csv</code> on Linux. See <a href="https://github.com/ianhorn/rusty-pointsmith/blob/main/classes.csv.example">classes.csv.example</a>.</p>
+<h3>Imagery</h3>
+<p>The Imagery panel (<kbd>B</kbd>) takes ArcGIS REST, WMS, XYZ or WMTS tiles, and GeoTIFF, either a local file or a Cloud-Optimized GeoTIFF streamed from a URL. Imagery is reprojected to the point cloud coordinate system and can be drawn under or over the points in Plan, or in 3D as a flat plane or draped on the ground.</p>
+<h3>Surface export</h3>
+<p>The File menu exports bare earth (DEM), surface model (DSM), chosen classes or height above ground, for the whole tile or the area box, as a Cloud-Optimized GeoTIFF, ESRI ASCII grid, XYZ text, LandXML TIN or OBJ mesh.</p>
+<h2>Updates and feedback</h2>
+<ul><li>At startup the app asks GitHub whether a newer release exists and shows an <b>Update</b> button if so. <b>Help &gt; Check for updates</b> does it on demand, and the startup check can be turned off there.</li>
+<li><b>Help &gt; Send feedback...</b> (or the Feedback button on the left) lets you report an issue on GitHub with your version and system filled in, or send a message straight to the developer, with an optional reply address.</li></ul>
+<h2>FAQ</h2>
+<h3>Why can I not save to a class above 31?</h3>
+<p>Saving to LAS 1.3 or older allows classes 0 to 31 only. Higher numbers need LAS 1.4 with point format 6 or higher.</p>
+<h3>Why did some points not change?</h3>
+<p>Points of hidden classes, points with an excluded flag (overlap, withheld, synthetic, key-point) and points outside the area box are never changed. Check the <b>from</b> classes too: the default is non-ground, so ground points are skipped.</p>
+<h3>The Save button does nothing on a web file.</h3>
+<p>A file opened with <b>View / stream</b> is view only. Use <b>Edit a copy...</b>. See <a href="web-files.html">Web files</a>.</p>
+<h3>The RGB button is greyed out.</h3>
+<p>The file has no color stored in it.</p>
+<h3>Which systems are supported?</h3>
+<p>Windows, macOS (Apple Silicon only) and Linux. Imagery reprojection supports Lambert Conformal Conic, Transverse Mercator and UTM, Web Mercator and geographic coordinates.</p>
+<h3>Where do I report a problem?</h3>
+<p>Use <b>Help &gt; Send feedback...</b> in the app, or <a href="https://github.com/ianhorn/rusty-pointsmith/issues/new">open an issue</a>.</p>
+</main></div></body></html>

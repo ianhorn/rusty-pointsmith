@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap">
+<nav><a class="brand" href="index.html">Rusty Pointsmith</a>
+<a href="getting-started.html" class="here">Getting started</a>
+<a href="tools.html">Tools and keys</a>
+<a href="web-files.html">Web files</a>
+<a href="settings-faq.html">Settings and FAQ</a>
+<a href="downloads.html">Downloads</a>
+<a href="https://github.com/ianhorn/rusty-pointsmith/issues/new">Report an issue</a></nav>
+<main>
+<h1>Getting started</h1>
+<h2>Install</h2>
+<p>Download the installer for your system from the <a href="https://github.com/ianhorn/rusty-pointsmith/releases">Releases page</a>.</p>
+<table><tr><th>System</th><th>File</th></tr>
+<tr><td>Windows</td><td><code>_x64-setup.exe</code> (for you only, no admin rights) or <code>_x64_en-US.msi</code> (all users). The app and both installers are code-signed.</td></tr>
+<tr><td>macOS</td><td>The <code>.dmg</code> (Apple Silicon only). Open it and drag Rusty Pointsmith to Applications.</td></tr>
+<tr><td>Linux</td><td>The <code>.deb</code> for Debian and Ubuntu, or the <code>.AppImage</code> for any distribution.</td></tr></table>
+<div class="note warn"><b>macOS:</b> the app is not signed with a paid developer certificate. When macOS blocks it, open <b>System Settings &gt; Privacy &amp; Security</b> and click <b>Open Anyway</b>.<br><b>Windows:</b> SmartScreen can say "Windows protected your PC" while a new release builds up a reputation. Choose <b>More info</b>, check the publisher, then <b>Run anyway</b>.</div>
+<h2>Open a file</h2>
+<ul><li><b>File &gt; Open</b>, or drag a <code>.las</code>, <code>.laz</code> or <code>.vpc</code> file onto the window. Unsaved edits are never discarded without asking.</li>
+<li>A <code>.vpc</code> is a list of tiles. Tick the tiles to load and edit them as one cloud; each edit is saved into its own tile. Load or unload tiles later in the Layers panel (<kbd>L</kbd>).</li>
+<li>To open a file on the web, see <a href="web-files.html">Web files</a>.</li></ul>
+<h2>Move around</h2>
+<table><tr><th>View</th><th>What it shows</th></tr>
+<tr><td><b>3D</b> (<kbd>1</kbd>)</td><td>Orbit with the mouse. <kbd>Shift</kbd> or <kbd>Space</kbd> with a drag pans. <kbd>Ctrl</kbd> with scroll, or pinch, zooms.</td></tr>
+<tr><td><b>Plan</b> (<kbd>2</kbd>)</td><td>Top-down map of the points, with coordinates under the mouse.</td></tr>
+<tr><td><b>Profile</b> (<kbd>3</kbd>)</td><td>A cross-section. It needs a cut: draw one with the Section tool.</td></tr></table>
+<p><kbd>T</kbd> switches between one full-window view and the split layout. The home icon at the top right zooms to all the visible points.</p>
+<h2>Classify and save</h2>
+<ol><li>Press <kbd>C</kbd> for the Classify tool.</li>
+<li>Pick the <b>from</b> classes and the <b>to</b> class in the bar. The from list starts as <b>non-ground</b>, every class except ground, the usual thing to reclassify.</li>
+<li>Select points: draw an outline, rectangle or circle, paint with the brush, or stamp. In a Profile, draw a line and everything above or below it changes.</li>
+<li>Press <kbd>Enter</kbd> to apply. With <b>Apply on release</b> ticked, brush and stamp apply as soon as you let go.</li>
+<li><kbd>Ctrl+Z</kbd> undoes the last change. <kbd>Ctrl+S</kbd> saves.</li></ol>
+<p>Hidden classes, excluded flags (overlap, withheld, synthetic, key-point) and anything outside the area box are never changed.</p>
+<h2>Saving</h2>
+<ul><li><b>LAS:</b> saved in place by patching only the changed class bytes.</li><li><b>LAZ:</b> the file is rewritten.</li><li><b>Save a copy:</b> writes the edits into a new file and leaves the original alone.</li></ul>
+</main></div></body></html>

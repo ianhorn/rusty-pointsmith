@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tools and keys - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap">
+<nav><a class="brand" href="index.html">Rusty Pointsmith</a>
+<a href="getting-started.html">Getting started</a>
+<a href="tools.html" class="here">Tools and keys</a>
+<a href="web-files.html">Web files</a>
+<a href="settings-faq.html">Settings and FAQ</a>
+<a href="downloads.html">Downloads</a>
+<a href="https://github.com/ianhorn/rusty-pointsmith/issues/new">Report an issue</a></nav>
+<main>
+<h1>Tools and keys</h1>
+<p>Keys are the defaults. Change them in <b>Settings &gt; Keyboard</b>, which also has a <b>Left hand</b> option that moves the shortcuts to the right side of the keyboard. In split view each pane keeps its own tool, and the keys act on the pane under the mouse.</p>
+<h2>Tools</h2>
+<table><tr><th>Key</th><th>Tool</th><th>What it does</th></tr>
+<tr><td><kbd>V</kbd></td><td>Navigate</td><td>Orbit, pan and zoom.</td></tr>
+<tr><td><kbd>I</kbd></td><td>Identify</td><td>Click a point to see all of its attributes.</td></tr>
+<tr><td><kbd>C</kbd></td><td>Classify</td><td>Reclassify points. See below.</td></tr>
+<tr><td><kbd>S</kbd></td><td>Section</td><td>Draw a cut in 3D or Plan to open a Profile.</td></tr>
+<tr><td><kbd>A</kbd></td><td>Area box</td><td>Limit the work to a polygon, rectangle or circle with a height range.</td></tr>
+<tr><td><kbd>M</kbd></td><td>Measure</td><td>Reference lines in the Profile, with snapping to points.</td></tr></table>
+<h2>Classify</h2>
+<table><tr><th>Shape</th><th>How</th></tr>
+<tr><td>Outline</td><td>Click corners, then <kbd>Enter</kbd> or double-click to close. <kbd>Enter</kbd> again applies. <kbd>Esc</kbd> cancels, then clears the selection.</td></tr>
+<tr><td>Rectangle, Circle</td><td>Drag corner to corner, or center to edge, then Apply.</td></tr>
+<tr><td>Brush</td><td>Paint over points. Strokes add up until applied.</td></tr>
+<tr><td>Stamp</td><td>Click to take everything inside a circle or square of the brush size.</td></tr>
+<tr><td>Line (Profile)</td><td>Click vertices left to right, <kbd>Enter</kbd> applies. Everything above or below the line changes. Drag a vertex to move it, <kbd>Backspace</kbd> removes the last, <kbd>Delete</kbd> clears the line.</td></tr></table>
+<p><kbd>[</kbd> and <kbd>]</kbd> switch the brush and stamp between square and round. <kbd>Shift+[</kbd> and <kbd>Shift+]</kbd> make them smaller or larger. A <b>height limit</b> can restrict an edit to an elevation range. <kbd>Alt</kbd> with a drag orbits the 3D view while a shape tool is active.</p>
+<h2>Section and Profile</h2>
+<ul><li>Drag in 3D or Plan to draw the cut line, then set its width (by click or typing). <kbd>Ctrl</kbd> with a drag in 3D draws a section without switching tools.</li>
+<li>Drag the cut to slide it, an end to move just that end, a corner to change the width. <kbd>Left</kbd> and <kbd>Right</kbd> rotate it 1 degree, <kbd>Up</kbd> and <kbd>Down</kbd> slide it 1 unit (hold <kbd>Shift</kbd> for 5).</li>
+<li>Measure: click to place reference line vertices, <kbd>Alt</kbd> flips snapping for one click, <kbd>Esc</kbd> ends the line.</li>
+<li><b>Switch sides</b> in split view puts the Profile on the other side.</li></ul>
+<h2>Area box</h2>
+<ul><li>Drag in Plan for a rectangle, or click corners for a polygon (<kbd>Enter</kbd> or double-click closes it). Rectangle and Circle can also be dragged in 3D on the ground at the view height.</li>
+<li>Drag a corner handle to reshape it. <b>Show</b> chooses inside, outside or all. <b>Grow</b> and <b>Shrink</b> move every edge by the margin.</li></ul>
+<h2>Display</h2>
+<table><tr><th>Key</th><th>What</th></tr>
+<tr><td><kbd>F</kbd></td><td>Points panel: turn classes on and off.</td></tr>
+<tr><td><kbd>R</kbd></td><td>Color by the RGB stored in the file (greyed out if there is none).</td></tr>
+<tr><td><kbd>W</kbd></td><td>Color by intensity.</td></tr>
+<tr><td><kbd>E</kbd></td><td>Eye-dome lighting in 3D, a depth shading that makes shapes stand out.</td></tr>
+<tr><td><kbd>Shift</kbd> with R or W</td><td>The same for the Profile, which has its own colors.</td></tr>
+<tr><td><kbd>L</kbd></td><td>Layers: points, imagery, and tile outlines and names for a <code>.vpc</code>.</td></tr>
+<tr><td><kbd>B</kbd></td><td>Imagery panel.</td></tr>
+<tr><td><kbd>O</kbd></td><td>Oblique viewer at the spot under the mouse (enter your viewer link in the View menu first; it is a template with <code>{lat}</code>, <code>{lon}</code>, <code>{zoom}</code> and <code>{look}</code>).</td></tr>
+<tr><td><kbd>G</kbd> or <kbd>Ctrl+,</kbd></td><td>Settings.</td></tr></table>
+<h2>Everywhere</h2>
+<table><tr><th>Key</th><th>What</th></tr>
+<tr><td><kbd>Ctrl+Z</kbd> or <kbd>Ctrl+Backspace</kbd></td><td>Undo the last reclassification.</td></tr>
+<tr><td><kbd>Ctrl+S</kbd> or <kbd>Ctrl+Enter</kbd></td><td>Save.</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Step back: cancel, clear the point, close the Profile and split view, clear the area box.</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>In the Profile, clear the lines (Classify, Measure) or close it (Navigate, Identify).</td></tr>
+<tr><td><kbd>F1</kbd> or <kbd>?</kbd></td><td>The shortcut list in the app.</td></tr></table>
+</main></div></body></html>

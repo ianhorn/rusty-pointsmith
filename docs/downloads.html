@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Downloads - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap">
+<nav><a class="brand" href="index.html">Rusty Pointsmith</a>
+<a href="getting-started.html">Getting started</a>
+<a href="tools.html">Tools and keys</a>
+<a href="web-files.html">Web files</a>
+<a href="settings-faq.html">Settings and FAQ</a>
+<a href="downloads.html" class="here">Downloads</a>
+<a href="https://github.com/ianhorn/rusty-pointsmith/issues/new">Report an issue</a></nav>
+<main>
+<h1>Downloads</h1>
+<p>Latest version: <b id="ver">see the releases page</b> <span class="dim" id="date"></span></p>
+<div class="dl">
+<div class="card"><h3>Windows</h3><p>Windows 10 or 11, 64-bit. Code-signed.</p>
+<a class="btn" data-pick="x64-setup.exe" href="https://github.com/ianhorn/rusty-pointsmith/releases/latest">Installer (.exe)</a>
+<a class="btn alt" data-pick=".msi" href="https://github.com/ianhorn/rusty-pointsmith/releases/latest">All users (.msi)</a></div>
+<div class="card"><h3>macOS</h3><p>Apple Silicon (M1 and later) only.</p>
+<a class="btn" data-pick=".dmg" href="https://github.com/ianhorn/rusty-pointsmith/releases/latest">Disk image (.dmg)</a></div>
+<div class="card"><h3>Linux</h3><p>64-bit x86.</p>
+<a class="btn" data-pick=".AppImage" data-not="zsync" href="https://github.com/ianhorn/rusty-pointsmith/releases/latest">AppImage</a>
+<a class="btn alt" data-pick=".deb" href="https://github.com/ianhorn/rusty-pointsmith/releases/latest">Debian/Ubuntu (.deb)</a></div>
+</div>
+<p class="dim">Older versions and release notes: <a href="https://github.com/ianhorn/rusty-pointsmith/releases">all releases</a>.</p>
+
+<h2>Install</h2>
+<h3>Windows</h3>
+<ol><li>Run the <code>-setup.exe</code>. It installs for you only and needs no admin rights. Use the <code>.msi</code> to install for all users.</li>
+<li>If SmartScreen says "Windows protected your PC", choose <b>More info</b>, check that the publisher is the signer named on the release page, then <b>Run anyway</b>. A new release can trigger this until it builds up a reputation.</li>
+<li>To check the signature yourself, right-click the file, choose <b>Properties &gt; Digital Signatures</b>.</li></ol>
+<h3>macOS</h3>
+<ol><li>Open the <code>.dmg</code> and drag Rusty Pointsmith to Applications.</li>
+<li>The app is not signed with a paid Apple developer certificate. When macOS blocks it, open <b>System Settings &gt; Privacy &amp; Security</b> and click <b>Open Anyway</b>.</li></ol>
+<h3>Linux</h3>
+<ul><li><b>AppImage:</b> make it executable (<code>chmod +x</code>) and run it. It works on most distributions.</li>
+<li><b>.deb:</b> <code>sudo apt install ./pointsmith_&lt;version&gt;_amd64.deb</code></li>
+<li>If a build from source is needed, install the GUI libraries first: <code>sudo apt-get install libxkbcommon-dev libgtk-3-dev libwayland-dev</code>.</li></ul>
+
+<h2>Updating</h2>
+<p>At startup the app asks GitHub whether a newer release exists and shows an <b>Update</b> button in the top bar if so. The button opens the download page. Save your edits and close the app, then run the new installer over the old one. <b>Help &gt; Check for updates</b> checks on demand and the startup check can be turned off there. Your settings and class table are kept.</p>
+
+<h2>Build from source</h2>
+<p>You need a recent stable <a href="https://rustup.rs">Rust toolchain</a>.</p>
+<pre><code>git clone https://github.com/ianhorn/rusty-pointsmith
+cd rusty-pointsmith
+cargo run --release -- path/to/tile.las</code></pre>
+<p class="dim">Licensed under MIT or Apache-2.0.</p>
+</main></div>
+<script>
+// Fill in the current version and direct links. Without this the buttons open the releases page.
+fetch('https://api.github.com/repos/ianhorn/rusty-pointsmith/releases/latest').then(r => r.json()).then(rel => {
+  if (!rel.tag_name) return;
+  document.getElementById('ver').textContent = rel.tag_name.replace(/^v/, '');
+  document.getElementById('date').textContent = '(' + new Date(rel.published_at).toLocaleDateString(undefined, {year:'numeric', month:'long', day:'numeric'}) + ')';
+  document.querySelectorAll('a[data-pick]').forEach(a => {
+    const asset = (rel.assets || []).find(x => x.name.endsWith(a.dataset.pick) && !(a.dataset.not && x.name.includes(a.dataset.not)));
+    if (asset) {
+      a.href = asset.browser_download_url;
+      const mb = (asset.size / 1048576).toFixed(1);
+      a.insertAdjacentHTML('beforeend', ' <span class="size">' + mb + ' MB</span>');
+    }
+  });
+}).catch(() => {});
+</script>
+</body></html>
