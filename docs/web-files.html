@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web files - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css"></head>
+<body><div class="wrap">
+<nav><a class="brand" href="index.html">Rusty Pointsmith</a>
+<a href="getting-started.html">Getting started</a>
+<a href="tools.html">Tools and keys</a>
+<a href="web-files.html" class="here">Web files</a>
+<a href="settings-faq.html">Settings and FAQ</a>
+<a href="downloads.html">Downloads</a>
+<a href="https://github.com/ianhorn/rusty-pointsmith/issues/new">Report an issue</a></nav>
+<main>
+<h1>Web files</h1>
+<p>Rusty Pointsmith can open a <b>COPC</b> file (a streamable LAZ) from a web address without downloading all of it. It reads the header, shows where the file is, and fetches only the area and level of detail you choose.</p>
+<div class="note warn"><b>Edits never go back online.</b> A web file is read-only at its source. You either save the area you fetched as a local clip and edit that, or open it for viewing only.</div>
+<h2>Open one</h2>
+<ol><li>Choose <b>File &gt; Open from a web address...</b> and paste the address of a <code>.copc.laz</code> file.</li>
+<li>The window shows a sketch of the file. Click or drag on it to place a square area, and use <b>Size of the area</b> to change it.</li>
+<li>Pick the <b>Detail</b>: Automatic (the finest level that fits about 5 million points), Everything, or a coarser level. The window shows an estimate such as "Up to 438,477 points will be fetched, about one point per 4.5". A single fetch is limited to 20 million points.</li>
+<li>Choose how to open it:</li></ol>
+<table><tr><th>Button</th><th>What happens</th></tr>
+<tr><td><b>Save area locally and edit</b></td><td>Downloads the area as a LAZ clip in <code>%APPDATA%\Rusty Pointsmith\Online clips</code> (the matching per-user folder on macOS and Linux) and opens it for editing. The top bar says <b>Clip of a web file</b>. The clip remembers its web address, so reopening it later still says so.</td></tr>
+<tr><td><b>View / stream</b></td><td>Opens the area for <b>viewing only</b>. Nothing is kept on disk, and editing and saving are off. The top bar says <b>Web file: view only</b>.</td></tr></table>
+<h2>While viewing</h2>
+<ul><li><b>More detail here</b> fetches the area you are looking at at finer detail and keeps your camera. Zoom in first, then click it.</li>
+<li><b>Edit a copy...</b> appears for a view-only file. Trying to classify or save also offers it. Choose <b>Save to a file and edit</b> to keep the area as a clip, or <b>Edit in memory</b> to work on a temporary copy. A memory copy goes away when you close the app, so use <b>Save as</b> to keep your edits.</li></ul>
+<h2>Requirements and limits</h2>
+<ul><li>The address must be <code>http</code> or <code>https</code> and the server must support HTTP range requests (a normal static host or cloud bucket does).</li>
+<li>Private files work only through a link that already grants access, such as a signed URL.</li>
+<li>Extra bytes beyond the standard point fields are not copied into clips.</li></ul>
+</main></div></body></html>
