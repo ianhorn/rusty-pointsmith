@@ -4,6 +4,7 @@ pub mod classes;
 pub mod crs;
 pub mod export;
 pub mod identify;
+pub mod online;
 pub mod save;
 pub mod section;
 pub mod surface;

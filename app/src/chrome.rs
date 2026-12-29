@@ -396,6 +396,14 @@ impl App {
                         req.open = true;
                         ui.close();
                     }
+                    if ui
+                        .button("Open from a web address...")
+                        .on_hover_text("Fetch an area of a COPC file on a web server. It is saved as a new local file; the online file is never changed.")
+                        .clicked()
+                    {
+                        self.open_online_window();
+                        ui.close();
+                    }
                     ui.separator();
                     if ui
                         .add_enabled(self.cloud.is_some(), egui::Button::new("Save").shortcut_text("Ctrl+S"))
@@ -497,6 +505,10 @@ impl App {
                         self.show_newer_release();
                     }
                     let save_label = if unsaved > 0 { format!("Save ({unsaved})") } else { "Save".to_string() };
+                    let clip_of = self
+                        .online_source
+                        .as_ref()
+                        .map(|s| (s.url.clone(), s.view_only));
                     let text = if unsaved > 0 { RichText::new(save_label).color(AMBER) } else { RichText::new(save_label) };
                     if ui
                         .add_enabled(self.cloud.is_some() && unsaved > 0, egui::Button::new(text))
@@ -514,6 +526,21 @@ impl App {
                         .clicked()
                     {
                         req.action = Some(Action::Undo);
+                    }
+                    if let Some((url, view_only)) = clip_of {
+                        let (label, note) = if view_only {
+                            (
+                                "Web file: view only",
+                                "Only the area you fetched is here, and nothing is saved on this computer. Editing and saving are off.",
+                            )
+                        } else {
+                            (
+                                "Clip of a web file",
+                                "Only the area you fetched is here. Edits are saved in this local file; nothing is sent to the web address.",
+                            )
+                        };
+                        ui.label(RichText::new(label).color(ACCENT))
+                            .on_hover_text(format!("{url}\n\n{note}"));
                     }
                 });
             });
