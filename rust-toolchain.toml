@@ -1,5 +1,5 @@
 # The Rust version used locally and in CI, so a new release cannot fail an
 # unrelated pull request with new lint warnings. Dependabot proposes updates.
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"
 components = ["rustfmt", "clippy"]
