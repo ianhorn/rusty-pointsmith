@@ -508,7 +508,7 @@ impl App {
                     let clip_of = self
                         .online_source
                         .as_ref()
-                        .map(|s| (s.url.clone(), s.view_only));
+                        .map(|s| (s.url.clone(), s.view_only, s.temp_backed));
                     let text = if unsaved > 0 { RichText::new(save_label).color(AMBER) } else { RichText::new(save_label) };
                     if ui
                         .add_enabled(self.cloud.is_some() && unsaved > 0, egui::Button::new(text))
@@ -527,8 +527,13 @@ impl App {
                     {
                         req.action = Some(Action::Undo);
                     }
-                    if let Some((url, view_only)) = clip_of {
-                        let (label, note) = if view_only {
+                    if let Some((url, view_only, temp)) = clip_of {
+                        let (label, note) = if temp {
+                            (
+                                "Web file: copy in memory",
+                                "A copy you can edit. It is not saved yet: use File > Save as to keep it. Undo works as usual.",
+                            )
+                        } else if view_only {
                             (
                                 "Web file: view only",
                                 "Only the area you fetched is here, and nothing is saved on this computer. Editing and saving are off.",
@@ -541,6 +546,25 @@ impl App {
                         };
                         ui.label(RichText::new(label).color(ACCENT))
                             .on_hover_text(format!("{url}\n\n{note}"));
+                        if view_only && self.online_source.as_ref().is_some_and(|s| s.file.is_some()) {
+                            let busy = self.is_refining();
+                            let text = if busy { "Fetching..." } else { "More detail here" };
+                            if ui
+                                .add_enabled(!busy, egui::Button::new(text))
+                                .on_hover_text("Fetch finer points for the area you are looking at, straight from the web file")
+                                .clicked()
+                            {
+                                self.refine_online(ui.ctx());
+                            }
+                        }
+                        if view_only
+                            && ui
+                                .button("Edit a copy...")
+                                .on_hover_text("Download what you are looking at as a copy you can edit, on disk or in memory")
+                                .clicked()
+                        {
+                            self.offer_copy();
+                        }
                     }
                 });
             });

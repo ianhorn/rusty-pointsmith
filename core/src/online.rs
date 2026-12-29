@@ -109,6 +109,34 @@ impl OnlineFile {
         Ok(chunks.iter().map(|e| e.point_count.max(0) as u64).sum())
     }
 
+    /// The finest detail for `area` that stays within `budget` points: the spacing to ask
+    /// for (None for full detail) and the most points that would be fetched. If even the
+    /// coarsest level is over budget, that level is returned and the caller sees the count.
+    pub fn auto_detail(
+        &mut self,
+        area: [f64; 4],
+        budget: u64,
+    ) -> Result<(Option<f64>, u64), Error> {
+        let full = self.estimate(area, None)?;
+        if full <= budget {
+            return Ok((None, full));
+        }
+        let root = self.info.spacing;
+        let mut best = (Some(root), self.estimate(area, Some(root))?);
+        if best.1 > budget {
+            return Ok(best);
+        }
+        for level in 1..=16u32 {
+            let spacing = root / f64::from(1u32 << level);
+            let n = self.estimate(area, Some(spacing))?;
+            if n > budget || n == best.1 {
+                break;
+            }
+            best = (Some(spacing), n);
+        }
+        Ok(best)
+    }
+
     /// Fetch the points inside `area` and write them to `dest` as LAZ. Returns how many were
     /// written. `cancel` is polled between requests; the file only appears once it is complete.
     pub fn fetch_clip(
@@ -396,6 +424,22 @@ mod tests {
         assert!(cloud.classes.iter().all(|&c| c == 2));
         // The clip is an ordinary local file that can be edited and saved in place.
         assert!(!dest.with_extension("downloading").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn picks_the_finest_detail_that_fits_the_budget() {
+        let dir = scratch("auto");
+        let url = serve(make_copc(&dir), true);
+        let mut file = OnlineFile::open(&url).unwrap();
+        let all = [-1.0, -1.0, 50.0, 50.0];
+        // Plenty of room: everything.
+        assert_eq!(file.auto_detail(all, 1_000_000).unwrap().0, None);
+        // Tight: a coarser level, within the budget, and finer than nothing at all.
+        let full = file.estimate(all, None).unwrap();
+        let budget = full / 2;
+        let (spacing, n) = file.auto_detail(all, budget).unwrap();
+        assert!(spacing.is_some() && n <= budget && n > 0, "{spacing:?} {n}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

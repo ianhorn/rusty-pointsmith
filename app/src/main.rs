@@ -252,6 +252,8 @@ struct App {
     update: update::UpdateState,
     feedback: feedback::FeedbackState,
     online: online_ui::OnlineState,
+    /// Width over height of the 3D or Plan pane as last drawn.
+    map_aspect: f32,
     /// The web file the open cloud is a clip of, if it came from one.
     online_source: Option<online_ui::OnlineSource>,
     /// How the Classify tool picks points in the 3D and Plan views.
@@ -292,6 +294,7 @@ struct App {
     ref_snap: bool,
     imagery: ImageryState,
     dev_frames: u32,
+    dev_close_at: Option<u32>,
     /// A section line is drawn and the next click sets its width.
     awaiting_width: bool,
     /// In-progress 3D section drag: screen start and the 3D point picked there.
@@ -450,6 +453,7 @@ impl App {
             update: Default::default(),
             feedback: Default::default(),
             online: Default::default(),
+            map_aspect: 1.6,
             online_source: None,
             shape: shapes::Shape::Outline,
             brush_px: 24.0,
@@ -474,6 +478,7 @@ impl App {
             ref_snap: true,
             imagery: ImageryState::default(),
             dev_frames: 0,
+            dev_close_at: None,
             awaiting_width: false,
             drag3d: None,
             line_z: [0.0; 2],
@@ -604,6 +609,22 @@ impl App {
     }
 
     /// Make a freshly loaded cloud the one being edited.
+    /// Swap in a finer cloud of the same file (same origin), keeping the camera, view and tool.
+    /// Anything that refers to points by number starts over.
+    pub(crate) fn replace_cloud_in_place(&mut self, state: &RenderState, cloud: PointCloud) {
+        if self.profile.is_some() {
+            self.close_profile(state);
+        }
+        self.plan_cam.depth_z = Some((cloud.min[2], cloud.max[2]));
+        self.cloud = Some(cloud);
+        self.upload_points(state);
+        self.section_line = None;
+        self.awaiting_width = false;
+        self.undo.clear();
+        self.clear_selection();
+        self.identified = None;
+    }
+
     /// Opened from a web address for viewing: nothing is saved and nothing can be edited.
     pub(crate) fn is_view_only(&self) -> bool {
         self.online_source.as_ref().is_some_and(|s| s.view_only)
@@ -621,8 +642,26 @@ impl App {
         self.plan_cam
             .request_fit([cloud.min[0], cloud.min[1]], [cloud.max[0], cloud.max[1]]);
         // Only the clip just fetched is a piece of a web file; any other file is not.
-        if self.online_source.as_ref().is_some_and(|s| s.path != path) {
-            self.online_source = None;
+        if self.online_source.as_ref().is_some_and(|s| s.path != path)
+            && let Some(old) = self.online_source.take()
+            && old.temp_backed
+        {
+            // The copy that lived in a temporary file is no longer needed.
+            let _ = std::fs::remove_file(&old.path);
+        }
+        // A clip fetched earlier says where it came from in a note beside it.
+        if self.online_source.is_none()
+            && let Some(url) = online_ui::read_source_note(path)
+        {
+            self.online_source = Some(online_ui::OnlineSource {
+                url,
+                path: path.to_string(),
+                file: None,
+                view_only: false,
+                temp_backed: false,
+                area: None,
+                spacing: None,
+            });
         }
         self.status = format!(
             "{path}: {} points loaded in {:.1}s",
@@ -633,6 +672,12 @@ impl App {
             Some(s) if s.view_only => {
                 self.status = format!(
                     "{} points from a web file, view only: editing and saving are off",
+                    cloud.len()
+                );
+            }
+            Some(s) if s.temp_backed => {
+                self.status = format!(
+                    "{} points of a web file, as a copy in memory: edit now, and use Save as to keep it",
                     cloud.len()
                 );
             }
@@ -1267,7 +1312,7 @@ impl App {
     /// Reclassify `global` to the current target class, with Undo.
     pub(crate) fn apply_indices(&mut self, state: &RenderState, global: &[u32]) {
         if self.is_view_only() {
-            self.status = VIEW_ONLY_NOTE.into();
+            self.offer_copy();
             return;
         }
         let Some(cloud) = self.cloud.as_mut() else {
@@ -1296,7 +1341,12 @@ impl App {
 
     fn save(&mut self) {
         if self.is_view_only() {
-            self.status = VIEW_ONLY_NOTE.into();
+            self.offer_copy();
+            return;
+        }
+        // A copy still in a temporary file has nowhere to save to yet.
+        if self.online_source.as_ref().is_some_and(|s| s.temp_backed) {
+            self.save_as();
             return;
         }
         let Some(cloud) = self.cloud.as_mut() else {
@@ -1316,7 +1366,7 @@ impl App {
 
     fn save_as(&mut self) {
         if self.is_view_only() {
-            self.status = VIEW_ONLY_NOTE.into();
+            self.offer_copy();
             return;
         }
         let Some(cloud) = self.cloud.as_mut() else {
@@ -1362,13 +1412,18 @@ impl App {
         } else {
             dest
         };
-        self.status = match cloud.save_as(&dest) {
+        let saved = cloud.save_as(&dest);
+        let ok = saved.is_ok();
+        self.status = match saved {
             Ok(n) => format!(
                 "Saved copy with {n} changed points to {}; now editing the copy",
                 dest.display()
             ),
             Err(e) => format!("Save failed: {e}"),
         };
+        if ok {
+            self.copy_was_saved_as(&dest);
+        }
     }
 
     fn undo(&mut self, state: &RenderState) {
@@ -1384,6 +1439,17 @@ impl App {
         self.status = format!("Undid reclassification of {} points", rec.indices.len());
         self.sel_key = None;
         self.recolor(state, &rec.indices);
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        // An edited copy that was never saved lives in a temporary file; remove it.
+        if let Some(s) = &self.online_source
+            && s.temp_backed
+        {
+            let _ = std::fs::remove_file(&s.path);
+        }
     }
 }
 
@@ -1555,7 +1621,7 @@ impl eframe::App for App {
         self.export_window(ui.ctx());
         self.update_checks(ui.ctx());
         self.feedback_window(ui.ctx());
-        self.online_window(ui.ctx());
+        self.online_window(ui.ctx(), state.as_ref());
 
         // The central area: one view filling it, or the map view beside the profile.
         egui::CentralPanel::default().show(ui, |ui| {
@@ -1821,6 +1887,9 @@ impl App {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(200);
+        if self.dev_close_at == Some(self.dev_frames) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if self.dev_frames == wait {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
                 egui::ScreenshotCallback::new(move |img| {
@@ -1833,9 +1902,15 @@ impl App {
                         image::ColorType::Rgba8,
                     );
                     eprintln!("screenshot saved to {path}");
-                    std::process::exit(0);
+                    // Closing the window properly (to try what happens on exit) or just stopping.
+                    if std::env::var("LIDAR_SCREENSHOT_CLOSE").is_err() {
+                        std::process::exit(0);
+                    }
                 }),
             ));
+            if std::env::var("LIDAR_SCREENSHOT_CLOSE").is_ok() {
+                self.dev_close_at = Some(self.dev_frames + 30);
+            }
         }
     }
 }
@@ -1880,7 +1955,8 @@ fn point_in_polygon(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
 }
 
 /// Said when an edit or save is tried on a file opened from the web for viewing only.
-const VIEW_ONLY_NOTE: &str = "This file was opened from the web for viewing only. To edit, open it again with File > Open from a web address and choose Save area locally and edit.";
+pub(crate) const VIEW_ONLY_NOTE: &str =
+    "This web file is open for viewing only. Use Edit a copy to download a copy you can edit.";
 
 /// The app icon, for the window title bar, taskbar and dock.
 fn app_icon() -> Option<egui::IconData> {

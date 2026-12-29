@@ -384,6 +384,7 @@ impl App {
                 }
             }
             View::Plan => {
+                self.map_aspect = rect.width() / rect.height().max(1.0);
                 self.plan_cam.handle_input(
                     ui,
                     &response,
