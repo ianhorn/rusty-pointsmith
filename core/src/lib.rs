@@ -394,6 +394,12 @@ impl PointCloud {
         Self::load_tiles(&[(0, path.as_ref().to_path_buf())], None)
     }
 
+    /// Load a .las or .laz file with coordinates relative to `origin`, so that it lines up with
+    /// a cloud already on screen that uses the same origin.
+    pub fn load_las_at(path: impl AsRef<Path>, origin: [f64; 3]) -> Result<Self, Error> {
+        Self::load_tiles(&[(0, path.as_ref().to_path_buf())], Some(origin))
+    }
+
     /// Load tiles of the `.vpc` at `vpc` as one cloud. `tiles` are
     /// `(position in the .vpc, file)`.
     pub fn load_vpc(vpc: &Path, tiles: &[(usize, PathBuf)]) -> Result<Self, Error> {

@@ -11,8 +11,13 @@ use std::sync::{Arc, Mutex};
 use eframe::egui::{self, Color32, RichText};
 use pointsmith_core::online::{OnlineFile, OnlineInfo, was_cancelled};
 
+use eframe::egui_wgpu::RenderState;
+
 use crate::App;
 use crate::chrome::group;
+
+/// What "Automatic" detail, and "More detail here", aim for: the finest level that stays under this.
+const AUTO_POINTS: u64 = 5_000_000;
 
 /// The most points one clip may hold: they are all in memory while the clip is written.
 const MAX_POINTS: u64 = 20_000_000;
@@ -24,14 +29,27 @@ const EDITING_NOTE: &str = "The online file is read-only. Pointsmith fetches onl
 pub(crate) struct OnlineSource {
     pub url: String,
     pub path: String,
+    /// The open web file, kept so more detail can be fetched from it.
+    pub file: Option<Arc<Mutex<OnlineFile>>>,
     /// Fetched only to look at: no clip is kept and editing is off.
     pub view_only: bool,
+    /// An editable copy that so far lives only in a temporary file, until it is saved.
+    pub temp_backed: bool,
+    /// The area and detail that were fetched, so the same points can be downloaded again.
+    pub area: Option<[f64; 4]>,
+    pub spacing: Option<f64>,
 }
+
+/// A finer cloud of the open file, how many points it has, and the spacing used.
+type Refinement = Result<(pointsmith_core::PointCloud, u64, Option<f64>, [f64; 4]), String>;
 
 enum Msg {
     Opened(Result<(Arc<Mutex<OnlineFile>>, OnlineInfo), String>),
-    Estimate(Key, Result<u64, String>),
+    Estimate(Key, Result<(u64, Option<f64>), String>),
+    Refined(Box<Refinement>),
     Fetched(Result<(PathBuf, u64), String>),
+    /// A copy to edit was downloaded; true if it is held in a temporary file.
+    Copied(Result<(PathBuf, u64), String>, bool),
 }
 
 /// The area and detail an estimate was made for.
@@ -57,10 +75,19 @@ pub(crate) struct OnlineState {
     center: [f64; 2],
     /// Side of the square area, as a percentage of the file's longer side.
     side_pct: f64,
-    /// 0 is full detail; n is the spacing of the nth level of the file's index.
+    /// 0 is Automatic, 1 is everything, and n from 2 is the spacing of level n - 2 of the
+    /// file's index.
     detail: u32,
     /// The estimate for `estimated_for`, if one has come back.
-    estimate: Option<Result<u64, String>>,
+    /// How many points, and the spacing that was settled on (Automatic detail).
+    estimate: Option<Result<(u64, Option<f64>), String>>,
+    /// More detail is being fetched for the open view.
+    refining: bool,
+    /// The "Edit a copy" window, and a copy being downloaded for it.
+    copy_dialog: bool,
+    copy_busy: bool,
+    copy_error: Option<String>,
+    hook_frames: u32,
     estimated_for: Option<Key>,
     asking: Option<Key>,
     rx: Option<Receiver<Msg>>,
@@ -85,6 +112,11 @@ impl Default for OnlineState {
             side_pct: 10.0,
             detail: 0,
             estimate: None,
+            refining: false,
+            copy_dialog: false,
+            copy_busy: false,
+            copy_error: None,
+            hook_frames: 0,
             estimated_for: None,
             asking: None,
             rx: None,
@@ -102,6 +134,12 @@ impl OnlineState {
     pub(crate) fn start_with(&mut self, url: String) {
         self.url = url;
         self.auto_read = true;
+        if let Some(side) = std::env::var("LIDAR_ONLINE_SIDE")
+            .ok()
+            .and_then(|v| v.parse().ok())
+        {
+            self.side_pct = side;
+        }
         self.auto_fetch = std::env::var("LIDAR_ONLINE_FETCH").is_ok();
         self.viewing = std::env::var("LIDAR_ONLINE_FETCH").is_ok_and(|v| v == "view");
     }
@@ -109,7 +147,15 @@ impl OnlineState {
     /// The spacing asked for, or None for everything.
     fn spacing(&self) -> Option<f64> {
         let info = self.info.as_ref()?;
-        (self.detail > 0).then(|| info.spacing / f64::from(1u32 << (self.detail - 1)))
+        (self.detail >= 2).then(|| info.spacing / f64::from(1u32 << (self.detail - 2)))
+    }
+
+    /// The spacing to fetch with: the one settled on for Automatic, or the one chosen.
+    fn fetch_spacing(&self) -> Option<f64> {
+        match (self.detail, &self.estimate) {
+            (0, Some(Ok((_, spacing)))) => *spacing,
+            _ => self.spacing(),
+        }
     }
 
     /// `[min_x, min_y, max_x, max_y]`, kept inside the file.
@@ -138,7 +184,11 @@ impl OnlineState {
                 (a[2] * 100.0) as i64,
                 (a[3] * 100.0) as i64,
             ],
-            self.spacing().map(|s| (s * 1000.0) as i64),
+            if self.detail == 0 {
+                Some(-1)
+            } else {
+                self.spacing().map(|s| (s * 1000.0) as i64)
+            },
         ))
     }
 }
@@ -175,6 +225,23 @@ fn clips_folder() -> Option<PathBuf> {
     Some(dir)
 }
 
+/// The note kept beside a clip, saying where it came from.
+fn note_path(clip: &str) -> PathBuf {
+    PathBuf::from(format!("{clip}.source.json"))
+}
+
+fn write_source_note(clip: &str, url: &str, area: Option<[f64; 4]>) {
+    let note = serde_json::json!({ "url": url, "area": area });
+    let _ = std::fs::write(note_path(clip), note.to_string());
+}
+
+/// The web address a clip was fetched from, if it has a note saying so.
+pub(crate) fn read_source_note(clip: &str) -> Option<String> {
+    let text = std::fs::read_to_string(note_path(clip)).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v["url"].as_str().map(str::to_string)
+}
+
 fn unused_path(folder: &std::path::Path, name: &str) -> PathBuf {
     let mut path = folder.join(format!("{name}.laz"));
     let mut n = 2;
@@ -196,9 +263,34 @@ impl App {
     }
 
     /// Once a frame: collect finished work and show the window.
-    pub(crate) fn online_window(&mut self, ctx: &egui::Context) {
+    pub(crate) fn online_window(&mut self, ctx: &egui::Context, state: Option<&RenderState>) {
         if std::mem::take(&mut self.online.auto_read) {
             self.online_check(ctx);
+        }
+        // For trying it: once a view-only cloud is up, zoom in on the middle and ask for more.
+        if std::env::var("LIDAR_ONLINE_REFINE").is_ok()
+            && self.is_view_only()
+            && self.cloud.is_some()
+        {
+            self.online.hook_frames += 1;
+            if self.online.hook_frames == 40 {
+                self.view = crate::View::Plan;
+            }
+            if self.online.hook_frames == 50 {
+                self.plan_cam.half_h *= 0.2;
+                self.refine_online(ctx);
+            }
+        }
+        if std::env::var("LIDAR_ONLINE_COPY").is_ok() && self.is_view_only() && self.cloud.is_some()
+        {
+            self.online.hook_frames += 1;
+            if self.online.hook_frames == 40 {
+                if std::env::var("LIDAR_ONLINE_COPY").is_ok_and(|v| v == "dialog") {
+                    self.offer_copy();
+                } else {
+                    self.start_copy(ctx, None);
+                }
+            }
         }
         let mut messages = Vec::new();
         if let Some(rx) = &self.online.rx {
@@ -221,8 +313,9 @@ impl App {
             }
         }
         for m in messages {
-            self.online_message(ctx, m);
+            self.online_message(ctx, state, m);
         }
+        self.copy_dialog(ctx);
         if !self.online.open {
             return;
         }
@@ -334,16 +427,16 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.label("Detail");
                             let label = |d: u32| {
-                                if d == 0 {
-                                    "Everything (full detail)".to_string()
-                                } else {
-                                    format!("About one point per {:.1}", info.spacing / f64::from(1u32 << (d - 1)))
+                                match d {
+                                    0 => format!("Automatic (the finest that fits in {} points)", group(AUTO_POINTS)),
+                                    1 => "Everything (full detail)".to_string(),
+                                    d => format!("About one point per {:.1}", info.spacing / f64::from(1u32 << (d - 2))),
                                 }
                             };
                             egui::ComboBox::from_id_salt("online_detail")
                                 .selected_text(label(st.detail))
                                 .show_ui(ui, |ui| {
-                                    for d in 0..=8 {
+                                    for d in 0..=10 {
                                         ui.selectable_value(&mut st.detail, d, label(d));
                                     }
                                 });
@@ -353,16 +446,21 @@ impl App {
                     // The estimate for exactly what is chosen now.
                     let current = st.key();
                     let estimate = st.estimated_for.zip(current).filter(|(a, b)| a == b).and(st.estimate.clone());
-                    let too_many = matches!(estimate, Some(Ok(n)) if n > MAX_POINTS);
+                    let too_many = matches!(estimate, Some(Ok((n, _))) if n > MAX_POINTS);
                     match &estimate {
-                        Some(Ok(n)) if too_many => {
+                        Some(Ok((n, _))) if too_many => {
                             ui.colored_label(
                                 Color32::from_rgb(220, 140, 60),
                                 format!("Up to {} points: too many to open at once (the limit is {}). Choose a smaller area or less detail.", group(*n), group(MAX_POINTS)),
                             );
                         }
-                        Some(Ok(n)) => {
-                            ui.label(format!("Up to {} points will be fetched.", group(*n)));
+                        Some(Ok((n, spacing))) => {
+                            let how = match (st.detail, spacing) {
+                                (0, Some(s)) => format!(", about one point per {s:.1}"),
+                                (0, None) => ", at full detail".to_string(),
+                                _ => String::new(),
+                            };
+                            ui.label(format!("Up to {} points will be fetched{how}.", group(*n)));
                         }
                         Some(Err(e)) => {
                             ui.colored_label(Color32::from_rgb(220, 80, 80), format!("Couldn't check the size: {e}"));
@@ -436,6 +534,227 @@ impl App {
         self.online_estimate(ctx);
     }
 
+    /// Said to anyone who tries to edit or save a file that is only being viewed.
+    pub(crate) fn offer_copy(&mut self) {
+        self.status = crate::VIEW_ONLY_NOTE.into();
+        self.online.copy_dialog = true;
+        self.online.copy_error = None;
+    }
+
+    /// After Save as on a copy that lived in a temporary file: it now lives at `dest`.
+    pub(crate) fn copy_was_saved_as(&mut self, dest: &std::path::Path) {
+        let Some(s) = &mut self.online_source else {
+            return;
+        };
+        if !s.temp_backed {
+            return;
+        }
+        let _ = std::fs::remove_file(&s.path);
+        s.path = dest.to_string_lossy().into_owned();
+        s.temp_backed = false;
+        write_source_note(&s.path, &s.url, s.area);
+    }
+
+    /// The "Edit a copy" window: download what is on screen as something that can be edited.
+    fn copy_dialog(&mut self, ctx: &egui::Context) {
+        if !self.online.copy_dialog {
+            return;
+        }
+        let (mut choose, mut memory, mut cancel) = (false, false, false);
+        let busy = self.online.copy_busy;
+        let points = self.cloud.as_ref().map_or(0, |c| c.len() as u64);
+        let error = self.online.copy_error.clone();
+        egui::Modal::new(egui::Id::NULL.with("online_copy")).show(ctx, |ui| {
+            ui.set_width(440.0);
+            ui.heading("Edit a copy");
+            ui.add_space(4.0);
+            ui.label(format!(
+                "This web file is open for viewing only. Download the {} points you are looking at as a copy you can edit. The web file is never changed.",
+                group(points)
+            ));
+            ui.add_space(6.0);
+            if let Some(e) = &error {
+                ui.colored_label(Color32::from_rgb(220, 80, 80), format!("Couldn't download the copy: {e}"));
+                ui.add_space(4.0);
+            }
+            if busy {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Downloading the copy...");
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    choose = ui
+                        .button("Save to a file and edit...")
+                        .on_hover_text("Choose where to keep the copy. Your edits are saved into that file")
+                        .clicked();
+                    memory = ui
+                        .button("Edit in memory")
+                        .on_hover_text("Edit now and decide later. Nothing is kept until you use Save as")
+                        .clicked();
+                    cancel = ui.button("Cancel").clicked();
+                });
+                ui.add_space(2.0);
+                ui.label(
+                    RichText::new("Edit in memory: close the app without using Save as and the copy is gone.")
+                        .weak()
+                        .small(),
+                );
+                cancel |= ui.input(|i| i.key_pressed(egui::Key::Escape));
+            }
+        });
+        if cancel {
+            self.online.copy_dialog = false;
+        }
+        if choose && let Some(dest) = self.choose_copy_path() {
+            self.start_copy(ctx, Some(dest));
+        }
+        if memory {
+            self.start_copy(ctx, None);
+        }
+    }
+
+    fn choose_copy_path(&self) -> Option<PathBuf> {
+        let source = self.online_source.as_ref()?;
+        let name = clip_name(&source.url, source.area.unwrap_or_default());
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Save a copy to edit")
+            .add_filter("LAZ point cloud", &["laz"])
+            .set_file_name(format!("{name}.laz"));
+        if let Some(folder) = clips_folder() {
+            dialog = dialog.set_directory(folder);
+        }
+        let dest = dialog.save_file()?;
+        Some(if dest.extension().is_none() {
+            dest.with_extension("laz")
+        } else {
+            dest
+        })
+    }
+
+    /// Download the points being viewed again, to `dest` or (None) to a temporary file.
+    fn start_copy(&mut self, ctx: &egui::Context, dest: Option<PathBuf>) {
+        let Some(source) = &self.online_source else {
+            return;
+        };
+        let (Some(file), Some(area)) = (source.file.clone(), source.area) else {
+            self.online.copy_error = Some("the web file is no longer open".into());
+            return;
+        };
+        let spacing = source.spacing;
+        let temp = dest.is_none();
+        let dest = dest.unwrap_or_else(|| {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_millis());
+            std::env::temp_dir().join(format!(
+                "pointsmith-copy-{}-{stamp}.laz",
+                std::process::id()
+            ))
+        });
+        self.online.copy_busy = true;
+        self.online.copy_error = None;
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = match file.lock() {
+                Ok(mut f) => f
+                    .fetch_clip(area, spacing, &dest, &AtomicBool::new(false))
+                    .map(|n| (dest, n))
+                    .map_err(|e| e.to_string()),
+                Err(_) => Err("the earlier request failed".into()),
+            };
+            let _ = tx.send(Msg::Copied(result, temp));
+            ctx.request_repaint();
+        });
+        self.online.rx = Some(rx);
+    }
+
+    pub(crate) fn is_refining(&self) -> bool {
+        self.online.refining
+    }
+
+    /// The ground area the 3D or Plan view is looking at, as `[min_x, min_y, max_x, max_y]`.
+    fn visible_area(&self) -> Option<[f64; 4]> {
+        let cloud = self.cloud.as_ref()?;
+        let view = if self.view == crate::View::Profile {
+            self.map_view
+        } else {
+            self.view
+        };
+        let (c, hx, hy) = match view {
+            crate::View::Plan => (
+                self.plan_cam.center,
+                self.plan_cam.half_h * self.map_aspect,
+                self.plan_cam.half_h,
+            ),
+            // About what the 3D camera sees around where it is looking.
+            _ => {
+                let t = self.camera.target;
+                (
+                    [t[0], t[1]],
+                    self.camera.distance * 0.5,
+                    self.camera.distance * 0.5,
+                )
+            }
+        };
+        Some([
+            cloud.origin[0] + f64::from(c[0] - hx),
+            cloud.origin[1] + f64::from(c[1] - hy),
+            cloud.origin[0] + f64::from(c[0] + hx),
+            cloud.origin[1] + f64::from(c[1] + hy),
+        ])
+    }
+
+    /// Fetch finer points for the area in view from the open web file, and swap them in,
+    /// keeping the camera where it is.
+    pub(crate) fn refine_online(&mut self, ctx: &egui::Context) {
+        let Some(file) = self.online_source.as_ref().and_then(|s| s.file.clone()) else {
+            return;
+        };
+        let (Some(area), Some(origin)) =
+            (self.visible_area(), self.cloud.as_ref().map(|c| c.origin))
+        else {
+            return;
+        };
+        if self.online.refining {
+            return;
+        }
+        self.online.refining = true;
+        self.status = "Fetching more detail for this view...".into();
+        let tmp =
+            std::env::temp_dir().join(format!("pointsmith-refine-{}.laz", std::process::id()));
+        let (tx, rx) = channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let mut f = file
+                    .lock()
+                    .map_err(|_| "the earlier request failed".to_string())?;
+                let info = f.info().clone();
+                let area = [
+                    area[0].max(info.min[0]),
+                    area[1].max(info.min[1]),
+                    area[2].min(info.max[0]),
+                    area[3].min(info.max[1]),
+                ];
+                let (spacing, _) = f
+                    .auto_detail(area, AUTO_POINTS)
+                    .map_err(|e| e.to_string())?;
+                let n = f
+                    .fetch_clip(area, spacing, &tmp, &AtomicBool::new(false))
+                    .map_err(|e| e.to_string())?;
+                drop(f);
+                let cloud = pointsmith_core::PointCloud::load_las_at(&tmp, origin);
+                let _ = std::fs::remove_file(&tmp);
+                Ok((cloud.map_err(|e| e.to_string())?, n, spacing, area))
+            })();
+            let _ = tx.send(Msg::Refined(Box::new(result)));
+            ctx.request_repaint();
+        });
+        self.online.rx = Some(rx);
+    }
+
     fn online_check(&mut self, ctx: &egui::Context) {
         let st = &mut self.online;
         let url = st.url.trim().to_string();
@@ -469,12 +788,18 @@ impl App {
             return;
         }
         let spacing = st.spacing();
+        let auto = st.detail == 0;
         st.asking = Some(key);
         let (tx, rx) = channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             let result = match file.lock() {
-                Ok(mut f) => f.estimate(area, spacing).map_err(|e| e.to_string()),
+                Ok(mut f) => if auto {
+                    f.auto_detail(area, AUTO_POINTS).map(|(s, n)| (n, s))
+                } else {
+                    f.estimate(area, spacing).map(|n| (n, spacing))
+                }
+                .map_err(|e| e.to_string()),
                 Err(_) => Err("the earlier request failed".into()),
             };
             let _ = tx.send(Msg::Estimate(key, result));
@@ -500,7 +825,7 @@ impl App {
         } else {
             unused_path(&folder, &clip_name(&st.url, area))
         };
-        let spacing = st.spacing();
+        let spacing = st.fetch_spacing();
         st.error = None;
         st.stage = Stage::Fetching;
         st.cancel = Arc::default();
@@ -527,7 +852,7 @@ impl App {
         st.rx = Some(rx);
     }
 
-    fn online_message(&mut self, ctx: &egui::Context, m: Msg) {
+    fn online_message(&mut self, ctx: &egui::Context, state: Option<&RenderState>, m: Msg) {
         let st = &mut self.online;
         match m {
             Msg::Opened(Ok((file, info))) => {
@@ -557,15 +882,70 @@ impl App {
                 st.open = false;
                 st.stage = Stage::Address;
                 let path = path.to_string_lossy().into_owned();
+                if !viewing {
+                    write_source_note(&path, st.url.trim(), st.area());
+                }
                 self.online_source = Some(OnlineSource {
                     url: st.url.trim().to_string(),
                     path: path.clone(),
+                    file: st.file.clone(),
                     view_only: viewing,
+                    temp_backed: false,
+                    area: st.area(),
+                    spacing: st.fetch_spacing(),
                 });
                 self.status = if viewing {
                     format!("Fetched {} points for viewing", group(n))
                 } else {
                     format!("Fetched {} points to {path}", group(n))
+                };
+                self.request_open(path);
+            }
+            Msg::Refined(r) => {
+                st.refining = false;
+                match (*r, state) {
+                    (Ok((cloud, n, spacing, area)), Some(state)) => {
+                        self.replace_cloud_in_place(state, cloud);
+                        if let Some(s) = &mut self.online_source {
+                            s.area = Some(area);
+                            s.spacing = spacing;
+                        }
+                        let how = spacing.map_or("full detail".to_string(), |s| {
+                            format!("about one point per {s:.1}")
+                        });
+                        self.status =
+                            format!("More detail: {} points around here, {how}", group(n));
+                    }
+                    (Ok(_), None) => {}
+                    (Err(e), _) => self.status = format!("Couldn't fetch more detail: {e}"),
+                }
+            }
+            Msg::Copied(Err(e), _) => {
+                st.copy_busy = false;
+                st.copy_error = Some(e);
+            }
+            Msg::Copied(Ok((path, n)), temp) => {
+                st.copy_busy = false;
+                st.copy_dialog = false;
+                let path = path.to_string_lossy().into_owned();
+                if let Some(old) = self.online_source.take() {
+                    if !temp {
+                        write_source_note(&path, &old.url, old.area);
+                    }
+                    self.online_source = Some(OnlineSource {
+                        path: path.clone(),
+                        view_only: false,
+                        temp_backed: temp,
+                        ..old
+                    });
+                }
+                self.status = if temp {
+                    format!(
+                        "Downloaded {} points to edit in memory. Nothing is saved until you use Save as",
+                        group(n)
+                    )
+                } else {
+                    format!("Saved {} points to {path}", group(n))
                 };
                 self.request_open(path);
             }
@@ -578,5 +958,37 @@ impl App {
                 };
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clip_remembers_where_it_came_from() {
+        let dir = std::env::temp_dir().join(format!("pointsmith-note-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let clip = dir.join("a_clip.laz").to_string_lossy().into_owned();
+        assert_eq!(read_source_note(&clip), None);
+        write_source_note(
+            &clip,
+            "https://example.test/a.copc.laz",
+            Some([1.0, 2.0, 3.0, 4.0]),
+        );
+        assert_eq!(
+            read_source_note(&clip).as_deref(),
+            Some("https://example.test/a.copc.laz")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clip_names_drop_the_copc_extension() {
+        let name = clip_name(
+            "https://x.test/data/N1.copc.laz?sig=abc",
+            [10.4, 20.6, 0.0, 0.0],
+        );
+        assert_eq!(name, "N1_clip_10_21");
     }
 }
