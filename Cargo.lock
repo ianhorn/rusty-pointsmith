@@ -703,6 +703,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "copc-core"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49a8f31934b8c3f5e8f7e73cb5cafc4d5c4f0ea769b1876d5ef4251f088253cf"
+dependencies = [
+ "las 0.10.0",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "copc-reader"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecc8d5d3d173bd2c1082c8b5636e3dd12f4c557142ac6267203169f403e8e070"
+dependencies = [
+ "byteorder",
+ "copc-core",
+ "las 0.10.0",
+ "laz 0.12.2",
+ "ureq",
+]
+
+[[package]]
+name = "copc-writer"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75afc8a5df628d28a126c18b0fe30db15890facc2454991b3af76013075d8aef"
+dependencies = [
+ "byteorder",
+ "copc-core",
+ "las 0.10.0",
+ "laz 0.12.2",
+ "memmap2",
+ "tempfile",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1867,17 +1904,42 @@ dependencies = [
 
 [[package]]
 name = "las"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "62f1a1abaa9217530731d35a08a5e37828b2f6158196cdd61252c017bbdace95"
+dependencies = [
+ "byteorder",
+ "chrono",
+ "laz 0.12.2",
+ "log",
+ "num-traits",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
+name = "las"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "799974195021201c8f42115f128c15aa59ea1c18d094528a304e0069adfbdc94"
 dependencies = [
  "byteorder",
  "chrono",
- "laz",
+ "laz 0.14.0",
  "log",
  "num-traits",
  "thiserror 2.0.21",
  "uuid",
+]
+
+[[package]]
+name = "laz"
+version = "0.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4913af39d4e471d749fbcec0d726c5d4fc6f97cac851a62ff7a84300a7a7579"
+dependencies = [
+ "byteorder",
+ "num-traits",
 ]
 
 [[package]]
@@ -2717,9 +2779,12 @@ dependencies = [
 name = "pointsmith-core"
 version = "0.6.1"
 dependencies = [
+ "copc-core",
+ "copc-reader",
+ "copc-writer",
  "delaunator",
  "flate2",
- "las",
+ "las 0.11.3",
  "memmap2",
  "serde_json",
  "thiserror 2.0.21",

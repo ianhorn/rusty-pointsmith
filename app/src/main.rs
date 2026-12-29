@@ -9,6 +9,7 @@ mod image_renderer;
 mod imagery_ui;
 mod keys;
 mod oblique;
+mod online_ui;
 mod open_file;
 mod panes;
 mod profile_line;
@@ -250,6 +251,9 @@ struct App {
     check_updates: bool,
     update: update::UpdateState,
     feedback: feedback::FeedbackState,
+    online: online_ui::OnlineState,
+    /// The web file the open cloud is a clip of, if it came from one.
+    online_source: Option<online_ui::OnlineSource>,
     /// How the Classify tool picks points in the 3D and Plan views.
     shape: shapes::Shape,
     /// Radius of the brush, stamp and circle cursor, in screen pixels.
@@ -445,6 +449,8 @@ impl App {
             check_updates: true,
             update: Default::default(),
             feedback: Default::default(),
+            online: Default::default(),
+            online_source: None,
             shape: shapes::Shape::Outline,
             brush_px: 24.0,
             brush_square: false,
@@ -549,6 +555,10 @@ impl App {
                 _ => settings_ui::Tab::Classes,
             };
         }
+        if let Ok(url) = std::env::var("LIDAR_ONLINE_URL") {
+            app.open_online_window();
+            app.online.start_with(url);
+        }
         if std::env::var("LIDAR_SHOW_HELP").is_ok() {
             app.show_help = true;
         }
@@ -578,13 +588,27 @@ impl App {
             return;
         }
         let start = std::time::Instant::now();
-        match PointCloud::load_las(path) {
+        let loaded = PointCloud::load_las(path);
+        // A view-only fetch is read into memory and its temporary file removed at once.
+        if self
+            .online_source
+            .as_ref()
+            .is_some_and(|s| s.view_only && s.path == path)
+        {
+            let _ = std::fs::remove_file(path);
+        }
+        match loaded {
             Ok(cloud) => self.show_cloud(state, cloud, path, start),
             Err(e) => self.status = format!("Failed to open {path}: {e}"),
         }
     }
 
     /// Make a freshly loaded cloud the one being edited.
+    /// Opened from a web address for viewing: nothing is saved and nothing can be edited.
+    pub(crate) fn is_view_only(&self) -> bool {
+        self.online_source.as_ref().is_some_and(|s| s.view_only)
+    }
+
     fn show_cloud(
         &mut self,
         state: &RenderState,
@@ -596,11 +620,27 @@ impl App {
         self.plan_cam.depth_z = Some((cloud.min[2], cloud.max[2]));
         self.plan_cam
             .request_fit([cloud.min[0], cloud.min[1]], [cloud.max[0], cloud.max[1]]);
+        // Only the clip just fetched is a piece of a web file; any other file is not.
+        if self.online_source.as_ref().is_some_and(|s| s.path != path) {
+            self.online_source = None;
+        }
         self.status = format!(
             "{path}: {} points loaded in {:.1}s",
             cloud.len(),
             start.elapsed().as_secs_f32()
         );
+        match &self.online_source {
+            Some(s) if s.view_only => {
+                self.status = format!(
+                    "{} points from a web file, view only: editing and saving are off",
+                    cloud.len()
+                );
+            }
+            Some(_) => self
+                .status
+                .push_str(". A clip of a web file: edits are saved here, never online"),
+            None => {}
+        }
         self.crs_override = None;
         self.imagery.on_cloud_loaded(&cloud);
         self.cloud = Some(cloud);
@@ -1226,6 +1266,10 @@ impl App {
 
     /// Reclassify `global` to the current target class, with Undo.
     pub(crate) fn apply_indices(&mut self, state: &RenderState, global: &[u32]) {
+        if self.is_view_only() {
+            self.status = VIEW_ONLY_NOTE.into();
+            return;
+        }
         let Some(cloud) = self.cloud.as_mut() else {
             return;
         };
@@ -1251,6 +1295,10 @@ impl App {
     }
 
     fn save(&mut self) {
+        if self.is_view_only() {
+            self.status = VIEW_ONLY_NOTE.into();
+            return;
+        }
         let Some(cloud) = self.cloud.as_mut() else {
             return;
         };
@@ -1267,6 +1315,10 @@ impl App {
     }
 
     fn save_as(&mut self) {
+        if self.is_view_only() {
+            self.status = VIEW_ONLY_NOTE.into();
+            return;
+        }
         let Some(cloud) = self.cloud.as_mut() else {
             return;
         };
@@ -1503,6 +1555,7 @@ impl eframe::App for App {
         self.export_window(ui.ctx());
         self.update_checks(ui.ctx());
         self.feedback_window(ui.ctx());
+        self.online_window(ui.ctx());
 
         // The central area: one view filling it, or the map view beside the profile.
         egui::CentralPanel::default().show(ui, |ui| {
@@ -1699,7 +1752,7 @@ fn pick_las() -> Option<String> {
 
 /// The per-user folder for this app's own files, e.g. `%APPDATA%\Rusty Pointsmith`
 /// on Windows (eframe keeps its settings in a `data` folder inside it).
-fn user_folder() -> Option<std::path::PathBuf> {
+pub(crate) fn user_folder() -> Option<std::path::PathBuf> {
     let dir = eframe::storage_dir(APP_ID)?;
     Some(if dir.ends_with("data") {
         dir.parent()?.to_path_buf()
@@ -1825,6 +1878,9 @@ fn point_in_polygon(p: [f32; 2], poly: &[[f32; 2]]) -> bool {
     }
     inside
 }
+
+/// Said when an edit or save is tried on a file opened from the web for viewing only.
+const VIEW_ONLY_NOTE: &str = "This file was opened from the web for viewing only. To edit, open it again with File > Open from a web address and choose Save area locally and edit.";
 
 /// The app icon, for the window title bar, taskbar and dock.
 fn app_icon() -> Option<egui::IconData> {
