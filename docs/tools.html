@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tools and keys - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css"></head>
-<body><div class="wrap">
+<title>Tools and keys - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");</script></head>
+<body><button id="theme" type="button" aria-label="Switch between light and dark mode">Light mode</button>
+<div class="wrap">
 <nav><a class="brand" href="index.html">Rusty Pointsmith</a>
 <a href="getting-started.html">Getting started</a>
 <a href="tools.html" class="here">Tools and keys</a>
@@ -54,4 +56,10 @@
 <tr><td><kbd>Esc</kbd></td><td>Step back: cancel, clear the point, close the Profile and split view, clear the area box.</td></tr>
 <tr><td><kbd>Delete</kbd></td><td>In the Profile, clear the lines (Classify, Measure) or close it (Navigate, Identify).</td></tr>
 <tr><td><kbd>F1</kbd> or <kbd>?</kbd></td><td>The shortcut list in the app.</td></tr></table>
-</main></div></body></html>
+</main></div><script>
+const b = document.getElementById("theme"), r = document.documentElement;
+const show = () => b.textContent = r.dataset.theme === "light" ? "Dark mode" : "Light mode";
+show();
+b.onclick = () => { r.dataset.theme = r.dataset.theme === "light" ? "dark" : "light"; localStorage.setItem("theme", r.dataset.theme); show(); };
+</script>
+</body></html>
