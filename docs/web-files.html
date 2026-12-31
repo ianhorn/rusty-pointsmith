@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Web files - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css"></head>
-<body><div class="wrap">
+<title>Web files - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");</script></head>
+<body><button id="theme" type="button" aria-label="Switch between light and dark mode">Light mode</button>
+<div class="wrap">
 <nav><a class="brand" href="index.html">Rusty Pointsmith</a>
 <a href="getting-started.html">Getting started</a>
 <a href="tools.html">Tools and keys</a>
@@ -28,4 +30,10 @@
 <ul><li>The address must be <code>http</code> or <code>https</code> and the server must support HTTP range requests (a normal static host or cloud bucket does).</li>
 <li>Private files work only through a link that already grants access, such as a signed URL.</li>
 <li>Extra bytes beyond the standard point fields are not copied into clips.</li></ul>
-</main></div></body></html>
+</main></div><script>
+const b = document.getElementById("theme"), r = document.documentElement;
+const show = () => b.textContent = r.dataset.theme === "light" ? "Dark mode" : "Light mode";
+show();
+b.onclick = () => { r.dataset.theme = r.dataset.theme === "light" ? "dark" : "light"; localStorage.setItem("theme", r.dataset.theme); show(); };
+</script>
+</body></html>

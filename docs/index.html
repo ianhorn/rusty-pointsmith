@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Help - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css"></head>
-<body><div class="wrap">
+<title>Help - Rusty Pointsmith help</title><link rel="stylesheet" href="style.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");</script></head>
+<body><button id="theme" type="button" aria-label="Switch between light and dark mode">Light mode</button>
+<div class="wrap">
 <nav><a class="brand" href="index.html">Rusty Pointsmith</a>
 <a href="getting-started.html">Getting started</a>
 <a href="tools.html">Tools and keys</a>
@@ -19,4 +21,10 @@
 <tr><td><a href="settings-faq.html">Settings and FAQ</a></td><td>Classes, coordinate systems, imagery, updates, feedback and known limits.</td></tr></table>
 <div class="note">Press <kbd>F1</kbd> in the app for the shortcut list. The keys on these pages are the defaults; you can change them in Settings.</div>
 <p class="dim">Source code, releases and issues: <a href="https://github.com/ianhorn/rusty-pointsmith">github.com/ianhorn/rusty-pointsmith</a>. Licensed under MIT or Apache-2.0.</p>
-</main></div></body></html>
+</main></div><script>
+const b = document.getElementById("theme"), r = document.documentElement;
+const show = () => b.textContent = r.dataset.theme === "light" ? "Dark mode" : "Light mode";
+show();
+b.onclick = () => { r.dataset.theme = r.dataset.theme === "light" ? "dark" : "light"; localStorage.setItem("theme", r.dataset.theme); show(); };
+</script>
+</body></html>
