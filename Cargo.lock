@@ -2759,7 +2759,7 @@ dependencies = [
 
 [[package]]
 name = "pointsmith"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "bytemuck",
  "eframe",
@@ -2777,7 +2777,7 @@ dependencies = [
 
 [[package]]
 name = "pointsmith-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "copc-core",
  "copc-reader",
@@ -2793,7 +2793,7 @@ dependencies = [
 
 [[package]]
 name = "pointsmith-imagery"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "image",
  "thiserror 2.0.24",
