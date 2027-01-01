@@ -22,10 +22,11 @@ pub enum Command {
     Rgb,
     Intensity,
     EyeDome,
+    Grid,
 }
 
 /// Each command with its saved identifier, its description and its default key.
-const COMMANDS: [(Command, &str, &str, Key); 18] = [
+const COMMANDS: [(Command, &str, &str, Key); 19] = [
     (Command::Navigate, "navigate", "Navigate tool", Key::V),
     (Command::Identify, "identify", "Identify tool", Key::I),
     (Command::Area, "area", "Area box tool", Key::A),
@@ -69,6 +70,7 @@ const COMMANDS: [(Command, &str, &str, Key); 18] = [
         "Eye-dome lighting on or off",
         Key::E,
     ),
+    (Command::Grid, "grid", "Grid panel", Key::D),
 ];
 
 /// Keys that already do something else, so no command may take them.
@@ -134,6 +136,7 @@ impl Keymap {
             (Rgb, Key::U),
             (Intensity, Key::Num7),
             (EyeDome, Key::P),
+            (Grid, Key::Num6),
         ] {
             map.keys[Self::index(command)] = key;
         }

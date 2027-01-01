@@ -45,7 +45,8 @@ impl App {
             self.focus_pane(view);
         }
         // Tools belong to the active view; the other pane just navigates.
-        let tool = if view == self.view {
+        // While marking grid cells a click marks a cell, so no tool is at work.
+        let tool = if view == self.view && !(self.grid.show && self.grid.marking) {
             self.tool
         } else {
             Tool::Navigate
@@ -135,6 +136,8 @@ impl App {
                 }
 
                 self.draw_tile_outlines(&painter, rect, view);
+                self.grid_click(&response, &painter, rect, view);
+                self.draw_grid(&painter, rect, view);
 
                 // Draw a section line: press picks the start point under the
                 // cursor, release picks the end, then the profile opens.
@@ -667,6 +670,8 @@ impl App {
                     painter.add(image_callback());
                 }
                 self.draw_tile_outlines(&painter, rect, view);
+                self.grid_click(&response, &painter, rect, view);
+                self.draw_grid(&painter, rect, view);
                 // Outlines of the imagery extent and the Area rectangle.
                 if self.cloud.is_some() {
                     let to_screen = |e: &Extent| -> Vec<egui::Pos2> {

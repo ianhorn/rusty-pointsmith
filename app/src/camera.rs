@@ -72,6 +72,21 @@ impl OrbitCamera {
         self.pending_frame = Some((min, max));
     }
 
+    /// Whether the camera has been placed: false while a framing still waits for the view
+    /// to be drawn, when its position means nothing yet.
+    pub fn is_placed(&self) -> bool {
+        self.pending_frame.is_none()
+    }
+
+    /// Go back to a saved view, instead of any framing still waiting.
+    pub fn restore(&mut self, target: [f32; 3], distance: f32, yaw: f32, pitch: f32) {
+        self.target = target;
+        self.distance = distance.max(0.1);
+        self.yaw = yaw;
+        self.pitch = pitch;
+        self.pending_frame = None;
+    }
+
     /// Apply a waiting framing using `aspect` (width / height).
     fn apply_frame(&mut self, aspect: f32) {
         let Some((min, max)) = self.pending_frame.take() else {
@@ -306,6 +321,19 @@ impl OrthoCamera {
             pending_fit: None,
             depth_z: None,
         }
+    }
+
+    /// Whether the view has been placed: false while a fit still waits for the view to be
+    /// drawn, when its position means nothing yet.
+    pub fn is_placed(&self) -> bool {
+        self.pending_fit.is_none()
+    }
+
+    /// Go back to a saved view, instead of any fit still waiting.
+    pub fn restore(&mut self, center: [f32; 2], half_h: f32) {
+        self.center = center;
+        self.half_h = half_h.max(0.05);
+        self.pending_fit = None;
     }
 
     /// Fit `min..max` into view the next time the viewport size is known.

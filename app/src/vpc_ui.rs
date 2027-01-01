@@ -52,6 +52,8 @@ pub struct VpcPick {
     path: PathBuf,
     tiles: Vec<VpcTile>,
     ticked: Vec<bool>,
+    /// Load at once: a project says which tiles.
+    auto: bool,
 }
 
 impl App {
@@ -60,14 +62,31 @@ impl App {
         match vpc::read(Path::new(path)) {
             Ok(tiles) => {
                 let total: u64 = tiles.iter().filter_map(|t| t.count).sum();
-                let ticked = tiles
-                    .iter()
-                    .map(|t| t.problem.is_none() && total <= TICK_ALL_UP_TO)
-                    .collect();
+                // A project being opened names the tiles it had loaded.
+                let saved = self
+                    .pending_project
+                    .as_ref()
+                    .filter(|p| crate::project::same_file(&p.source, Path::new(path)))
+                    .map(|p| p.project.tiles.clone())
+                    .map(|names| {
+                        tiles
+                            .iter()
+                            .map(|t| t.problem.is_none() && names.contains(&t.name))
+                            .collect::<Vec<bool>>()
+                    })
+                    .filter(|ticked| ticked.iter().any(|&on| on));
+                let auto = saved.is_some();
+                let ticked = saved.unwrap_or_else(|| {
+                    tiles
+                        .iter()
+                        .map(|t| t.problem.is_none() && total <= TICK_ALL_UP_TO)
+                        .collect()
+                });
                 self.vpc_pick = Some(VpcPick {
                     path: path.into(),
                     tiles,
                     ticked,
+                    auto,
                 });
             }
             Err(e) => self.status = format!("Failed to open {path}: {e}"),
@@ -313,7 +332,7 @@ impl App {
             return;
         };
         // Developer hook: load the ticked tiles without clicking.
-        let mut load = std::env::var("LIDAR_VPC_LOAD").is_ok();
+        let mut load = pick.auto || std::env::var("LIDAR_VPC_LOAD").is_ok();
         let mut cancel = false;
         let max_h = (ctx.content_rect().height() - 260.0).max(160.0);
         egui::Modal::new(egui::Id::NULL.with("vpc_tiles")).show(ctx, |ui| {

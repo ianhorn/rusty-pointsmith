@@ -5,6 +5,7 @@ mod camera;
 mod chrome;
 mod export_ui;
 mod feedback;
+mod grid;
 mod image_renderer;
 mod imagery_ui;
 mod keys;
@@ -13,6 +14,7 @@ mod online_ui;
 mod open_file;
 mod panes;
 mod profile_line;
+mod project;
 mod readout;
 mod renderer;
 mod selection;
@@ -206,6 +208,12 @@ struct App {
     tile_job: Option<vpc_ui::TileJob>,
     /// Draw a box and name around each tile of a `.vpc`.
     tile_outlines: bool,
+    /// A grid over the points, to mark areas done.
+    grid: grid::Grid,
+    /// The project file the workspace was opened from or last saved to.
+    project_path: Option<std::path::PathBuf>,
+    /// A project read from disk, waiting for its file to load.
+    pending_project: Option<project::Opened>,
     /// Points with any of these flag bits are hidden in the plan and 3D views.
     exclude_flags: u8,
     /// Corners of the outline being drawn with the Classify tool (relative coordinates).
@@ -502,6 +510,9 @@ impl App {
             vpc_pick: None,
             vpc_list: None,
             tile_outlines: false,
+            grid: grid::Grid::new(false, grid::DEFAULT_SIZE, Default::default()),
+            project_path: None,
+            pending_project: None,
             tile_job: None,
             input: InputMode::Touchpad,
             point_size: 3.0,
@@ -588,6 +599,21 @@ impl App {
 
     /// Open a LAS or LAZ file, or list the tiles of a `.vpc` to choose from.
     fn open(&mut self, state: &RenderState, path: &str) {
+        if project::is_project(std::path::Path::new(path)) {
+            self.open_project(path);
+            return;
+        }
+        // Another file than the project's: the project no longer applies.
+        if self
+            .pending_project
+            .as_ref()
+            .is_some_and(|p| !project::same_file(&p.source, std::path::Path::new(path)))
+        {
+            self.pending_project = None;
+        }
+        if self.pending_project.is_none() {
+            self.project_path = None;
+        }
         if open_file::is_vpc(std::path::Path::new(path)) {
             self.choose_tiles(path);
             return;
@@ -688,6 +714,13 @@ impl App {
         }
         self.crs_override = None;
         self.imagery.on_cloud_loaded(&cloud);
+        // The grid marks saved beside the file (a web file open for viewing has none).
+        let marks_file = if self.is_view_only() {
+            None
+        } else {
+            cloud.source_path().map(|p| p.to_path_buf())
+        };
+        self.grid.load_for(marks_file.as_deref());
         self.cloud = Some(cloud);
         self.upload_points(state);
         // Start with everything except ground, the usual thing to reclassify.
@@ -710,6 +743,8 @@ impl App {
         self.crop_draft.clear();
         self.identified = None;
         self.view = View::Scene;
+        // A project being opened puts the rest of its workspace back now.
+        self.finish_project();
     }
 
     /// Send the cloud's points to the GPU and count its classes and flags.
@@ -1503,6 +1538,9 @@ impl eframe::App for App {
             self.from = vec![2];
             self.to = 17;
         }
+        if self.dev_frames == 20 {
+            self.dev_grid();
+        }
         // Developer hook: press O (with LIDAR_OBLIQUE_DRY the link is shown, not opened).
         if self.dev_frames == 60 && std::env::var("LIDAR_DEMO_OBLIQUE").is_ok() {
             self.oblique_key = true;
@@ -1512,6 +1550,13 @@ impl eframe::App for App {
             && let Ok(p) = std::env::var("LIDAR_DEMO_EXPORT")
         {
             self.demo_export(ui.ctx(), p.into());
+        }
+        // Developer hook: save the workspace as a project at this path.
+        if self.dev_frames == 70
+            && let Ok(p) = std::env::var("LIDAR_PROJECT_SAVE")
+        {
+            self.project_path = Some(p.into());
+            self.save_project(false);
         }
         // Developer hook: ask to open another tile, as a drop or File > Open would.
         if self.dev_frames == 60
@@ -1612,6 +1657,7 @@ impl eframe::App for App {
         self.help_window(ui.ctx());
         self.settings_window(ui.ctx(), state.as_ref());
         self.points_window(ui.ctx());
+        self.grid_window(ui.ctx());
         self.layers_window(ui.ctx());
         self.identify_window(ui.ctx());
         self.handle_dropped_files(ui.ctx());
@@ -1637,7 +1683,7 @@ impl eframe::App for App {
                     };
                     imagery_view = self.draw_pane(ui, full, view, &mut req);
                     if view != View::Profile {
-                        self.layers_icon(ui, full);
+                        self.map_icons(ui, full);
                     }
                     self.home_icon(ui, full, view);
                 }
@@ -1705,7 +1751,7 @@ impl eframe::App for App {
                         };
                         let drawn = self.draw_pane(ui, body, view, &mut req);
                         if view != View::Profile {
-                            self.layers_icon(ui, body);
+                            self.map_icons(ui, body);
                         }
                         self.home_icon(ui, body, view);
                         if let Some(v) = drawn {
@@ -1811,7 +1857,10 @@ impl eframe::App for App {
 
 fn pick_las() -> Option<String> {
     rfd::FileDialog::new()
-        .add_filter("Point cloud (LAS, LAZ, VPC)", &["las", "laz", "vpc"])
+        .add_filter(
+            "Point cloud or project (LAS, LAZ, VPC, pointsmith)",
+            &["las", "laz", "vpc", "pointsmith"],
+        )
         .pick_file()
         .map(|p| p.to_string_lossy().into_owned())
 }

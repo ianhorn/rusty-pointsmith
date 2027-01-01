@@ -70,6 +70,82 @@ impl Default for ImagerySettings {
     }
 }
 
+impl ImagerySettings {
+    /// The imagery choices, as saved.
+    pub(crate) fn capture(i: &ImageryState) -> Self {
+        Self {
+            open: i.open,
+            wms: i.kind == SourceKind::Wms,
+            xyz: i.kind == SourceKind::Xyz,
+            tiff: i.kind == SourceKind::GeoTiff,
+            max_zoom: i.max_zoom,
+            cache_cog: i.cache_cog,
+            url: i.url.clone(),
+            layers: i.layers.clone(),
+            png: i.format == Format::Png,
+            epsg: i.epsg,
+            clip: match i.clip {
+                ClipMode::Tile => 0,
+                ClipMode::View => 1,
+                ClipMode::Area => 2,
+            },
+            max_px: i.max_px,
+            show_plan: i.show_plan,
+            on_top: i.on_top,
+            show_points: i.show_points,
+            show_3d: i.show_3d,
+            draped: i.draped,
+            opacity: i.opacity,
+            brightness: i.brightness,
+            // Only remember a folder the user chose; the default follows the project folder.
+            cache_dir: (i.cache_dir != ImageryState::default_cache_dir())
+                .then(|| i.cache_dir.to_string_lossy().into_owned()),
+        }
+    }
+
+    /// Put the choices back.
+    pub(crate) fn apply(&self, app: &mut App) {
+        let s = self;
+        let i = &mut app.imagery;
+        i.open = s.open;
+        i.kind = if s.tiff {
+            SourceKind::GeoTiff
+        } else if s.xyz {
+            SourceKind::Xyz
+        } else if s.wms {
+            SourceKind::Wms
+        } else {
+            SourceKind::ArcGis
+        };
+        i.max_zoom = s.max_zoom.clamp(1, 22);
+        i.cache_cog = s.cache_cog;
+        i.url = s.url.clone();
+        i.layers = s.layers.clone();
+        i.format = if s.png { Format::Png } else { Format::Jpeg };
+        i.epsg = s.epsg;
+        i.clip = match s.clip {
+            1 => ClipMode::View,
+            2 => ClipMode::Area,
+            _ => ClipMode::Tile,
+        };
+        i.max_px = s.max_px.clamp(256, 8192);
+        i.show_plan = s.show_plan;
+        i.on_top = s.on_top;
+        i.show_points = true; // never start with the points hidden
+        i.show_3d = s.show_3d;
+        i.draped = s.draped;
+        i.opacity = s.opacity.clamp(0.05, 1.0);
+        i.brightness = s.brightness.clamp(0.2, 1.5);
+        if let Some(dir) = &s.cache_dir {
+            // Older versions saved the old temp-folder default; that counts as "not chosen".
+            let legacy = std::env::temp_dir().join("lidar-editor-imagery");
+            if std::path::Path::new(dir) != legacy {
+                i.cache_dir = dir.into();
+            }
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -91,6 +167,9 @@ pub struct Settings {
     edl: bool,
     edl_strength: f32,
     tile_outlines: bool,
+    grid_show: bool,
+    grid_size: f64,
+    grid_style: crate::grid::Style,
     background: [u8; 3],
     /// Shortcuts that differ from the defaults.
     keys: Vec<(String, String)>,
@@ -120,6 +199,9 @@ impl Default for Settings {
             edl: false,
             edl_strength: 0.5,
             tile_outlines: false,
+            grid_show: false,
+            grid_size: crate::grid::DEFAULT_SIZE,
+            grid_style: Default::default(),
             background: [BACKGROUND.r(), BACKGROUND.g(), BACKGROUND.b()],
             keys: Vec::new(),
             classes: Vec::new(),
@@ -164,6 +246,9 @@ impl Settings {
             edl: app.edl,
             edl_strength: app.edl_strength,
             tile_outlines: app.tile_outlines,
+            grid_show: app.grid.show,
+            grid_size: app.grid.size,
+            grid_style: app.grid.style.clone(),
             background: app.background,
             keys: app.keymap.to_saved(),
             classes: app
@@ -172,34 +257,7 @@ impl Settings {
                 .map(|(&class, edit)| (class, edit.clone()))
                 .collect(),
             default_epsg: app.default_epsg,
-            imagery: ImagerySettings {
-                open: i.open,
-                wms: i.kind == SourceKind::Wms,
-                xyz: i.kind == SourceKind::Xyz,
-                tiff: i.kind == SourceKind::GeoTiff,
-                max_zoom: i.max_zoom,
-                cache_cog: i.cache_cog,
-                url: i.url.clone(),
-                layers: i.layers.clone(),
-                png: i.format == Format::Png,
-                epsg: i.epsg,
-                clip: match i.clip {
-                    ClipMode::Tile => 0,
-                    ClipMode::View => 1,
-                    ClipMode::Area => 2,
-                },
-                max_px: i.max_px,
-                show_plan: i.show_plan,
-                on_top: i.on_top,
-                show_points: i.show_points,
-                show_3d: i.show_3d,
-                draped: i.draped,
-                opacity: i.opacity,
-                brightness: i.brightness,
-                // Only remember a folder the user chose; the default follows the project folder.
-                cache_dir: (i.cache_dir != ImageryState::default_cache_dir())
-                    .then(|| i.cache_dir.to_string_lossy().into_owned()),
-            },
+            imagery: ImagerySettings::capture(i),
         }
     }
 
@@ -231,6 +289,7 @@ impl Settings {
         app.edl = self.edl;
         app.edl_strength = self.edl_strength.clamp(0.05, 2.0);
         app.tile_outlines = self.tile_outlines;
+        app.grid = crate::grid::Grid::new(self.grid_show, self.grid_size, self.grid_style.clone());
         app.background = self.background;
         app.keymap = Keymap::from_saved(&self.keys);
         app.class_edits = self.classes.iter().cloned().collect();
@@ -244,43 +303,6 @@ impl Settings {
         } else {
             url.to_string()
         };
-        let s = &self.imagery;
-        let i = &mut app.imagery;
-        i.open = s.open;
-        i.kind = if s.tiff {
-            SourceKind::GeoTiff
-        } else if s.xyz {
-            SourceKind::Xyz
-        } else if s.wms {
-            SourceKind::Wms
-        } else {
-            SourceKind::ArcGis
-        };
-        i.max_zoom = s.max_zoom.clamp(1, 22);
-        i.cache_cog = s.cache_cog;
-        i.url = s.url.clone();
-        i.layers = s.layers.clone();
-        i.format = if s.png { Format::Png } else { Format::Jpeg };
-        i.epsg = s.epsg;
-        i.clip = match s.clip {
-            1 => ClipMode::View,
-            2 => ClipMode::Area,
-            _ => ClipMode::Tile,
-        };
-        i.max_px = s.max_px.clamp(256, 8192);
-        i.show_plan = s.show_plan;
-        i.on_top = s.on_top;
-        i.show_points = true; // never start with the points hidden
-        i.show_3d = s.show_3d;
-        i.draped = s.draped;
-        i.opacity = s.opacity.clamp(0.05, 1.0);
-        i.brightness = s.brightness.clamp(0.2, 1.5);
-        if let Some(dir) = &s.cache_dir {
-            // Older versions saved the old temp-folder default; that counts as "not chosen".
-            let legacy = std::env::temp_dir().join("lidar-editor-imagery");
-            if std::path::Path::new(dir) != legacy {
-                i.cache_dir = dir.into();
-            }
-        }
+        self.imagery.apply(app);
     }
 }

@@ -81,6 +81,8 @@ impl App {
         if tools_for(self.view).contains(&tool) {
             self.tool = tool;
             self.awaiting_width = false;
+            // Choosing a tool ends marking grid cells, so the tool gets the clicks again.
+            self.grid.marking = false;
         }
     }
 
@@ -218,7 +220,9 @@ impl App {
         if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             return;
         }
-        if !self.cls_draft.is_empty()
+        if self.grid.marking {
+            self.grid.marking = false;
+        } else if !self.cls_draft.is_empty()
             || self.cls_drag.is_some()
             || self.shape_drag.is_some()
             || !self.brush_path.is_empty()
@@ -348,6 +352,9 @@ impl App {
         if hit(ui, Command::EyeDome) {
             self.edl = !self.edl;
         }
+        if hit(ui, Command::Grid) {
+            self.toggle_grid_panel();
+        }
         if hit(ui, Command::Settings) {
             self.dialog.open = !self.dialog.open;
         }
@@ -392,7 +399,11 @@ impl App {
         egui::Panel::top("top_bar").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 ui.menu_button("File", |ui| {
-                    if ui.button("Open LAS / LAZ / VPC...").clicked() {
+                    if ui
+                        .button("Open LAS / LAZ / VPC / project...")
+                        .on_hover_text("A project (.pointsmith) brings back a saved workspace")
+                        .clicked()
+                    {
                         req.open = true;
                         ui.close();
                     }
@@ -402,6 +413,22 @@ impl App {
                         .clicked()
                     {
                         self.open_online_window();
+                        ui.close();
+                    }
+                    ui.separator();
+                    if ui
+                        .add_enabled(self.cloud.is_some(), egui::Button::new("Save project"))
+                        .on_hover_text("Remember this workspace in a .pointsmith file: the open file or tiles, layout and cameras, display settings, grid and imagery. Edits are not part of it: save them with Save.")
+                        .clicked()
+                    {
+                        self.save_project(false);
+                        ui.close();
+                    }
+                    if ui
+                        .add_enabled(self.cloud.is_some(), egui::Button::new("Save project as..."))
+                        .clicked()
+                    {
+                        self.save_project(true);
                         ui.close();
                     }
                     ui.separator();
@@ -1373,8 +1400,8 @@ impl App {
         });
     }
 
-    /// A small stacked-layers icon in the top left corner of a map pane; opens the Layers window.
-    pub fn layers_icon(&mut self, ui: &mut egui::Ui, pane: egui::Rect) {
+    /// Layers and Grid controls in the top left corner of a map pane.
+    pub fn map_icons(&mut self, ui: &mut egui::Ui, pane: egui::Rect) {
         let rect =
             egui::Rect::from_min_size(pane.min + egui::vec2(10.0, 10.0), egui::vec2(34.0, 34.0));
         self.layers_anchor = egui::pos2(rect.min.x, rect.max.y + 6.0);
@@ -1391,21 +1418,23 @@ impl App {
         if resp.clicked() {
             self.layers_open = !self.layers_open;
         }
-        let fill = if self.layers_open {
-            Color32::from_rgb(20, 90, 130)
-        } else if resp.hovered() {
-            Color32::from_gray(70)
-        } else {
-            Color32::from_rgba_unmultiplied(40, 40, 46, 220)
-        };
+        Self::paint_icon_background(ui, rect, self.layers_open, resp.hovered());
         let p = ui.painter();
-        p.rect_filled(rect, 6.0, fill);
-        p.rect_stroke(
-            rect,
-            6.0,
-            egui::Stroke::new(1.0, Color32::from_gray(90)),
-            egui::StrokeKind::Inside,
-        );
+        let grid = rect.translate(egui::vec2(40.0, 0.0));
+        let response = ui
+            .interact(grid, ui.scope_id().with("grid_icon"), egui::Sense::click())
+            .on_hover_text(format!("Grid panel ({})", self.keymap.label(Command::Grid)));
+        if response.clicked() {
+            self.toggle_grid_panel();
+        }
+        Self::paint_icon_background(ui, grid, self.grid.show, response.hovered());
+        let center = grid.center();
+        let stroke = egui::Stroke::new(1.5, Color32::from_gray(225));
+        for offset in [-9.0, -3.0, 3.0, 9.0] {
+            p.hline(center.x - 9.0..=center.x + 9.0, center.y + offset, stroke);
+            p.vline(center.x + offset, center.y - 9.0..=center.y + 9.0, stroke);
+        }
+
         // Three stacked diamonds, like the usual "layers" glyph.
         let c = rect.center();
         let ink = Color32::from_gray(225);
@@ -1427,6 +1456,24 @@ impl App {
                 p.add(egui::Shape::closed_line(pts, egui::Stroke::new(1.5, ink)));
             }
         }
+    }
+
+    fn paint_icon_background(ui: &egui::Ui, rect: egui::Rect, active: bool, hovered: bool) {
+        let fill = if active {
+            Color32::from_rgb(20, 90, 130)
+        } else if hovered {
+            Color32::from_gray(70)
+        } else {
+            Color32::from_rgba_unmultiplied(40, 40, 46, 220)
+        };
+        let p = ui.painter();
+        p.rect_filled(rect, 6.0, fill);
+        p.rect_stroke(
+            rect,
+            6.0,
+            egui::Stroke::new(1.0, Color32::from_gray(90)),
+            egui::StrokeKind::Inside,
+        );
     }
 
     /// A house icon in the top right corner of a pane; zooms that view to all its points.
@@ -1891,6 +1938,7 @@ impl App {
                 (key(Rgb), "RGB or class colors in Plan and 3D (with Shift: in the profile)"),
                 (key(Intensity), "Intensity or class colors in Plan and 3D (with Shift: in the profile)"),
                 (key(EyeDome), "Eye-dome lighting in the 3D view (strength in Settings)"),
+                (key(Grid), "Grid panel: choose Mark or Mark for later, then click cells. Closing the panel keeps the tool active. Esc stops marking."),
                 (&settings, "Settings, including changing the shortcuts above"),
                 ("Esc", "Step back: cancel, clear the point, close the profile and split view, clear the area box"),
                 ("Delete", "Profile: clear the lines (Classify, Measure) or close it (Navigate, Identify)"),
