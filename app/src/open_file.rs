@@ -14,6 +14,7 @@ pub fn is_vpc(path: &std::path::Path) -> bool {
 /// Whether `path` looks like a point cloud this app opens.
 pub fn is_point_cloud(path: &std::path::Path) -> bool {
     is_vpc(path)
+        || crate::project::is_project(path)
         || path
             .extension()
             .and_then(|e| e.to_str())
@@ -136,7 +137,10 @@ impl App {
                 self.pending_open = None;
                 self.open_now = Some(path);
             }
-            Some(false) => self.pending_open = None,
+            Some(false) => {
+                self.pending_open = None;
+                self.pending_project = None;
+            }
             None => {}
         }
     }
