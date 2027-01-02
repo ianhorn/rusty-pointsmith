@@ -39,6 +39,10 @@
 <p>Hidden classes, excluded flags (overlap, withheld, synthetic, key-point) and anything outside the area box are never changed.</p>
 <h2>Saving</h2>
 <ul><li><b>LAS:</b> saved in place by patching only the changed class bytes.</li><li><b>LAZ:</b> the file is rewritten.</li><li><b>Save a copy:</b> writes the edits into a new file and leaves the original alone.</li></ul>
+<h2 id="projects">Save and reopen a project</h2>
+<p>Use <b>File &gt; Save project</b> to save your workspace in a <code>.pointsmith</code> file. It remembers the source file, loaded VPC tiles, layout, Plan and 3D camera positions, display settings, imagery and grid appearance. Use <b>Save project as...</b> to keep a second workspace.</p>
+<p>Reopen the project from the File menu or drag it onto the window. Keep the original files available so Pointsmith can load the points. For a web file open for viewing or a copy in memory, save a clip or copy to disk first.</p>
+<div class="note">Save classification edits with <kbd>Ctrl+S</kbd> before closing. The project stores workspace settings. The LAS or LAZ files hold the edits, and <a href="tools.html#grid">grid marks</a> stay beside the source file.</div>
 </main></div><script>
 const b = document.getElementById("theme"), r = document.documentElement;
 const show = () => b.textContent = r.dataset.theme === "light" ? "Dark mode" : "Light mode";
