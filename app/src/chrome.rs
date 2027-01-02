@@ -478,6 +478,10 @@ impl App {
                     }
                 });
                 ui.menu_button("Help", |ui| {
+                    if ui.button("Documentation").clicked() {
+                        self.open_documentation();
+                        ui.close();
+                    }
                     if ui.button("Keyboard shortcuts").clicked() {
                         self.show_help = true;
                         ui.close();
@@ -1282,8 +1286,15 @@ impl App {
                     self.show_help = true;
                 }
                 if ui
+                    .add_sized([88.0, 32.0], egui::Button::new("Docs"))
+                    .on_hover_text("Open the Pointsmith documentation in your browser")
+                    .clicked()
+                {
+                    self.open_documentation();
+                }
+                if ui
                     .add_sized([88.0, 32.0], egui::Button::new("Feedback"))
-                    .on_hover_text("Report a problem or send a message")
+                    .on_hover_text("Send feedback directly or report an issue on GitHub")
                     .clicked()
                 {
                     self.open_feedback();

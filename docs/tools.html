@@ -38,6 +38,15 @@
 <h2>Area box</h2>
 <ul><li>Drag in Plan for a rectangle, or click corners for a polygon (<kbd>Enter</kbd> or double-click closes it). Rectangle and Circle can also be dragged in 3D on the ground at the view height.</li>
 <li>Drag a corner handle to reshape it. <b>Show</b> chooses inside, outside or all. <b>Grow</b> and <b>Shrink</b> move every edge by the margin.</li></ul>
+<h2 id="grid">Review a tile with the grid</h2>
+<p>In Plan or 3D, press <kbd>D</kbd> or click the grid icon beside Layers. Choose squares, hexagons or triangles and set the cell size in the file’s map units. You can adjust the colors and opacity of the lines and both kinds of marks.</p>
+<ol>
+<li>Choose <b>Mark</b> and click each cell you’ve finished reviewing. Completed cells are green by default and count toward the progress bar.</li>
+<li>Choose <b>Mark for later</b> to flag a cell in amber. The panel counts these separately. When you finish reviewing it, choose <b>Mark</b> and click it again.</li>
+<li>To remove a mark, click the cell with the same tool. Press <kbd>Esc</kbd> or click the active tool again to stop marking.</li>
+</ol>
+<p>Close the panel with <kbd>D</kbd> or its close button to keep the grid and marking tool active. To hide the grid and stop marking, reopen the panel and uncheck <b>Show grid</b>.</p>
+<div class="note">Pointsmith saves marks automatically beside the source file. For example, <code>test.vpc</code> uses <code>test.vpc.grid.json</code>. Keep the two files together. To change the shape or size after marking cells, use <b>Clear marks</b> first. This removes both kinds of marks.</div>
 <h2>Display</h2>
 <table><tr><th>Key</th><th>What</th></tr>
 <tr><td><kbd>F</kbd></td><td>Points panel: turn classes on and off.</td></tr>
@@ -46,6 +55,7 @@
 <tr><td><kbd>E</kbd></td><td>Eye-dome lighting in 3D, a depth shading that makes shapes stand out.</td></tr>
 <tr><td><kbd>Shift</kbd> with R or W</td><td>The same for the Profile, which has its own colors.</td></tr>
 <tr><td><kbd>L</kbd></td><td>Layers: points, imagery, and tile outlines and names for a <code>.vpc</code>.</td></tr>
+<tr><td><kbd>D</kbd></td><td>Open or close the <a href="#grid">Grid panel</a>.</td></tr>
 <tr><td><kbd>B</kbd></td><td>Imagery panel.</td></tr>
 <tr><td><kbd>O</kbd></td><td>Oblique viewer at the spot under the mouse (enter your viewer link in the View menu first; it is a template with <code>{lat}</code>, <code>{lon}</code>, <code>{zoom}</code> and <code>{look}</code>).</td></tr>
 <tr><td><kbd>G</kbd> or <kbd>Ctrl+,</kbd></td><td>Settings.</td></tr></table>
@@ -53,7 +63,7 @@
 <table><tr><th>Key</th><th>What</th></tr>
 <tr><td><kbd>Ctrl+Z</kbd> or <kbd>Ctrl+Backspace</kbd></td><td>Undo the last reclassification.</td></tr>
 <tr><td><kbd>Ctrl+S</kbd> or <kbd>Ctrl+Enter</kbd></td><td>Save.</td></tr>
-<tr><td><kbd>Esc</kbd></td><td>Step back: cancel, clear the point, close the Profile and split view, clear the area box.</td></tr>
+<tr><td><kbd>Esc</kbd></td><td>Stop grid marking, cancel, clear the point, close the Profile and split view, or clear the area box.</td></tr>
 <tr><td><kbd>Delete</kbd></td><td>In the Profile, clear the lines (Classify, Measure) or close it (Navigate, Identify).</td></tr>
 <tr><td><kbd>F1</kbd> or <kbd>?</kbd></td><td>The shortcut list in the app.</td></tr></table>
 </main></div><script>

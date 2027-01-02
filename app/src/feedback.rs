@@ -12,7 +12,7 @@ use crate::App;
 const REPO_URL: &str = "https://github.com/ianhorn/rusty-pointsmith";
 /// The Formspree form that receives messages (the part after `/f/` in its address).
 const FORM_ID: &str = "xvkrvonr";
-const DOCS_URL: &str = "https://github.com/ianhorn/rusty-pointsmith";
+const DOCS_URL: &str = "https://ianhorn.github.io/rusty-pointsmith/";
 
 #[derive(Default)]
 pub(crate) struct FeedbackState {
@@ -103,6 +103,12 @@ fn first_error(body: &str) -> String {
 }
 
 impl App {
+    pub(crate) fn open_documentation(&mut self) {
+        if let Err(e) = crate::oblique::open_in_browser(DOCS_URL) {
+            self.status = format!("Could not open the browser ({e}). Read the guide at {DOCS_URL}");
+        }
+    }
+
     pub(crate) fn open_feedback(&mut self) {
         self.feedback = FeedbackState {
             open: true,
@@ -156,7 +162,7 @@ impl App {
                 }
                 ui.add_enabled_ui(!FORM_ID.is_empty(), |ui| {
                     if ui
-                        .button("Send a message")
+                        .button("Send feedback directly")
                         .on_hover_text("Goes straight to the author. No account needed.")
                         .on_disabled_hover_text("Not set up yet")
                         .clicked()
